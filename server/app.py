@@ -365,6 +365,17 @@ async def _probe(info, origin):
             if url == info.get("stream") and kind == "stream" and info.get("download") == url:
                 break
     print("pikpak probe: mime=" + (info.get("mime") or "-") + " | " + " | ".join(out), flush=True)
+    url = info.get("stream") or info.get("download")
+    if url:
+        try:
+            async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+                r = await client.get(url, headers={"Range": "bytes=0-1048575", "User-Agent": "Mozilla/5.0"})
+            head = r.content
+            tags = [t for t in (b"ftyp", b"moov", b"mdat", b"avc1", b"hvc1", b"hev1", b"av01", b"mp4a", b"ac-3") if t in head]
+            print(f"pikpak head: first16={head[:16].hex()} brand={head[8:12]!r} tags={[t.decode() for t in tags]} "
+                  f"mkv={head[:4] == bytes.fromhex('1a45dfa3')} ts={head[:1] == b'G'}", flush=True)
+        except Exception as e:
+            print("pikpak head: ERR", type(e).__name__, flush=True)
 
 
 @app.get("/api/nas/{vid}")

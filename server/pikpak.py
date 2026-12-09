@@ -191,6 +191,11 @@ class PikPak:
     def _links(d, fallback_name=""):
         medias = [m for m in d.get("medias") or [] if (m.get("link") or {}).get("url")]
         medias.sort(key=lambda m: (not m.get("is_origin"), not m.get("is_default")))
+        summary = [{k: m.get(k) for k in ("media_name", "is_origin", "is_default", "is_visible")}
+                   | {k: (m.get("video") or {}).get(k) for k in ("video_codec", "audio_codec", "width", "height", "bit_rate")}
+                   | {"link_type": (m.get("link") or {}).get("type", "")}
+                   for m in d.get("medias") or []]
+        print("pikpak medias:", json.dumps(summary, ensure_ascii=False), flush=True)
         return {
             "name": d.get("name") or fallback_name,
             "mime": d.get("mime_type") or "",
