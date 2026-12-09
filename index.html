@@ -28,11 +28,11 @@ button,input,select{font:inherit;color:inherit}
 
 /* header */
 header{position:sticky;top:0;z-index:20;background:rgba(17,19,23,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
-.bar{max-width:1440px;margin:0 auto;padding:12px 16px;display:flex;gap:12px;align-items:center}
+.bar{max-width:1440px;margin:0 auto;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center}
 .brand{font-weight:700;font-size:17px;white-space:nowrap;cursor:pointer;color:var(--text)}
 .brand span{color:var(--accent)}
-.search{flex:1;display:flex;gap:8px;min-width:0}
-.search input{flex:1;min-width:0;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel2)}
+.search{flex:1 1 520px;display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.search input{flex:1 1 240px;min-width:0;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel2)}
 .search input:focus{outline:2px solid var(--accent);border-color:transparent}
 select{padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--panel2)}
 .btn{padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;white-space:nowrap}
@@ -48,7 +48,8 @@ main{max-width:1440px;margin:0 auto;padding:16px}
 .grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}
 @media (max-width:1100px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:860px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media (max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.bar{flex-wrap:wrap}.search{order:3;flex-basis:100%}}
+@media (max-width:900px){.search{order:3;flex-basis:100%}#updateBtn{margin-left:auto}}
+@media (max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.search select{flex:1 1 auto;min-width:0}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column;transition:transform .12s,border-color .12s}
 .card:hover{transform:translateY(-2px);border-color:#444b57}
 .thumb{position:relative;display:block;aspect-ratio:379/538;background:var(--panel2);overflow:hidden}
