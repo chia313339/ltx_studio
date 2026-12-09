@@ -37,6 +37,9 @@ PikPak 分享「LTX大合集_yg归档」的影片索引站，以 Docker 容器�
      ltx:
        volumes:
          - /path/to/videos:/media/nas:ro
+       environment:
+         # 選用：在家時串流改走這個網址（直接解析到家裡、不經 CDN 的網域，反向代理到本服務），影片流量就不會繞出外網
+         - NAS_LAN_URL=https://lan.example.com
    ```
 5. 資料放在 `./appdata`（影片資料庫、收藏清單、PikPak 登入狀態），第一次啟動會從映像內建的資料庫複製。更新程式時重新下載原始碼再 `docker compose up -d --build`，`appdata` 和 `.env` 不受影響。
 

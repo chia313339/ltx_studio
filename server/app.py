@@ -84,6 +84,7 @@ def auth(request: Request):
 # same /64). The server learns that address by asking Cloudflare's trace endpoint what
 # it sees, since a proxied host name resolves to the proxy, not to the home.
 _DNS = {}
+NAS_LAN_URL = os.environ.get("NAS_LAN_URL", "").strip().rstrip("/")
 _OWN = {"until": 0.0, "ips": set()}
 TRACE_URLS = ("https://1.1.1.1/cdn-cgi/trace", "https://[2606:4700:4700::1111]/cdn-cgi/trace")
 
@@ -314,6 +315,10 @@ async def play(vid: str, request: Request):
         if not nas.file_path(v):
             raise HTTPException(404, "NAS 上找不到這個檔案，請先按「NAS更新」")
         url = f"api/nas/{quote(vid)}?t={nas.sign_stream(SECRET, vid)}"
+        # On the LAN, send the player to a host name that resolves straight to the home
+        # (not through a CDN), so the bytes stay inside the home network.
+        if lan and NAS_LAN_URL:
+            url = f"{NAS_LAN_URL}/{url}"
         name = v.get("name", "")
         return {**base, "name": name, "mime": mimetypes.guess_type(name)[0] or "",
                 "stream": url, "download": url + "&dl=1"}
