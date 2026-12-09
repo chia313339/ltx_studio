@@ -79,6 +79,11 @@ main{max-width:1440px;margin:0 auto;padding:16px}
 .cover .play{position:absolute;right:12px;bottom:12px;background:rgba(224,70,110,.92);color:#fff;padding:7px 14px;border-radius:999px;font-weight:600;font-size:13px}
 .cover .ph{aspect-ratio:800/538;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:28px;font-weight:700}
 .hint{color:var(--muted);font-size:12px;margin-top:8px}
+.app-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.app-row .btn{flex:1 1 auto;text-align:center}
+.only-mobile,.only-ios,.only-android{display:none!important}
+html.mobile .only-mobile,html.ios .only-ios,html.android .only-android{display:inline-flex!important;align-items:center;justify-content:center}
+html.mobile .app-row.only-mobile{display:flex!important}
 h2.dtitle{font-size:20px;line-height:1.4;margin:0 0 4px}
 .orig{color:var(--muted);font-size:13px;margin-bottom:14px}
 table.kv{width:100%;border-collapse:collapse}
@@ -210,6 +215,10 @@ section.rec h3{font-size:16px;margin:0 0 12px;display:flex;align-items:center;ga
   <video id="pvideo" controls playsinline preload="metadata"></video>
   <div class="ptitle" id="ptitle"></div>
   <div class="row">
+    <a class="btn only-mobile" id="pApp" target="_blank" rel="noopener noreferrer" title="開啟 PikPak App 裡影片所在的資料夾">PikPak App</a>
+    <a class="btn only-android" id="pIntent">用其他 App 播放</a>
+    <a class="btn only-ios" id="pVlc">VLC</a>
+    <a class="btn only-ios" id="pInfuse">Infuse</a>
     <a class="btn" id="pOpen" target="_blank" rel="noopener noreferrer">在 PikPak 開啟</a>
     <a class="btn" id="pDown" target="_blank" rel="noopener noreferrer">下載</a>
     <button class="btn primary" id="pClose">關閉</button>
@@ -225,6 +234,15 @@ section.rec h3{font-size:16px;margin:0 0 12px;display:flex;align-items:center;ga
 <div id="toast" class="hidden"></div>
 
 <script>
+(() => {  // platform classes for phone-only buttons
+  const ua = navigator.userAgent, h = document.documentElement.classList;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua);
+  if (ios) h.add('ios');
+  if (android) h.add('android');
+  if (ios || android) h.add('mobile');
+})();
+
 (() => {
 'use strict';
 // ---------- config ----------
@@ -477,6 +495,9 @@ function renderDetail(id){
           ${img ? `<img referrerpolicy="no-referrer" src="${esc(img)}" alt="${esc(title)}">` : `<div class="ph">${esc(v.code || 'NO IMAGE')}</div>`}
           <span class="play">▶ 播放</span>
         </a>
+        <div class="app-row only-mobile">
+          <a class="btn" href="${esc(v.folder_url)}" target="_blank" rel="noopener noreferrer" title="PikPak App 會打開影片所在的分享資料夾，點影片即可用 App 播放">在 PikPak App 開啟</a>
+        </div>
         <div class="hint">${fav
           ? `已收藏在你 PikPak 的「LTX收藏」資料夾，點圖片直接在這裡播放。`
           : `點圖片直接播放來源分享裡的檔案。也可以<a href="${esc(v.folder_url)}" target="_blank" rel="noopener noreferrer">開啟所在的 PikPak 資料夾</a>，
@@ -610,10 +631,20 @@ async function playVideo(v){
     $('#ptitle').textContent = body.name || '';
     $('#pOpen').href = body.folder_url;
     $('#pDown').href = body.download || body.stream;
+    setExternalPlayers(body.stream || body.download, body.name || v.code || '', v.folder_url);
     $('#player').classList.remove('hidden');
     vid.play().catch(() => {});
     vid.onerror = () => toast('這個格式瀏覽器可能無法直接播放，可以按「在 PikPak 開啟」或「下載」。', 10000);
   } catch (e) { toast('❌ ' + esc(e.message), 10000); }
+}
+// Hand the stream to another app on phones. These are plain links the user taps,
+// so the browser treats them as user navigation (no pop-up blocking).
+function setExternalPlayers(url, title, shareFolder){
+  $('#pApp').href = shareFolder;  // PikPak's app opens /s/ share links; not links into my own drive
+  const u = new URL(url, location.href);
+  $('#pIntent').href = `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.replace(':', '')};action=android.intent.action.VIEW;type=video/*;S.title=${encodeURIComponent(title)};end`;
+  $('#pVlc').href = 'vlc-x-callback://x-callback-url/stream?url=' + encodeURIComponent(u.href);
+  $('#pInfuse').href = 'infuse://x-callback-url/play?url=' + encodeURIComponent(u.href);
 }
 function closePlayer(){
   const vid = $('#pvideo'); vid.pause(); vid.removeAttribute('src'); vid.load();
