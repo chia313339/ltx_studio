@@ -2,8 +2,9 @@
 
 Primary source: javbus.com (Traditional Chinese tags/labels, actors, studio, date).
 Fallback: javdb.com (zh locale). Image URLs are stored, never downloaded.
+Covers: DMM, then MGStage's image CDN, then javdb (also by keyword for names without a 番號).
 
-Usage: python fetch_meta.py [--minutes N] [--retry-notfound] [--delay S]
+Usage: python fetch_meta.py [--minutes N] [--retry-notfound] [--delay S] | --covers
 """
 import re
 import sys
@@ -42,8 +43,11 @@ def strip_prefix(code):
     return re.sub(r"^\d+(?=[A-Z])", "", code.upper())
 
 
+JAVDB_DELAY = 8.0  # javdb's Cloudflare blocks an address after a quick burst of requests
+
+
 def get(url, **kw):
-    time.sleep(DELAY)
+    time.sleep(max(DELAY, JAVDB_DELAY) if url.startswith(JAVDB) else DELAY)
     r = S.get(url, timeout=30, **kw)
     if r.status_code in (403, 429, 503):
         raise RateLimited(f"{r.status_code} {url}")
@@ -60,19 +64,32 @@ def _panel(soup):
     return info
 
 
-def javdb(code):
-    wanted = {norm(code), norm(strip_prefix(code))}
-    r = get(f"{JAVDB}/search", params={"q": code, "f": "all", "locale": "zh"})
+def javdb_search(q):
+    """javdb's search results: [{code, title, href, cover}]."""
+    r = get(f"{JAVDB}/search", params={"q": q, "f": "all", "locale": "zh"})
     soup = BeautifulSoup(r.text, "html.parser")
-    href = None
-    for a in soup.select(".movie-list .item a.box, a.box"):
+    out = []
+    for a in soup.select(".movie-list .item a.box"):
         t = a.select_one(".video-title strong")
-        if t and norm(t.get_text()) in wanted:
-            href = a["href"]
-            break
-    if not href:
+        img = a.select_one("img")
+        out.append({"code": t.get_text(strip=True) if t else "",
+                    "title": a.select_one(".video-title").get_text(" ", strip=True) if a.select_one(".video-title") else "",
+                    "href": a.get("href", ""),
+                    "cover": (img.get("src") or img.get("data-src") or "") if img else ""})
+    return out
+
+
+def javdb_find(code):
+    """The search hit whose 番號 matches, or None."""
+    wanted = {norm(code), norm(strip_prefix(code))}
+    return next((h for h in javdb_search(code) if h["code"] and norm(h["code"]) in wanted), None)
+
+
+def javdb(code, hit=None):
+    hit = hit or javdb_find(code)
+    if not hit:
         return None
-    url = JAVDB + href
+    url = JAVDB + hit["href"]
     soup = BeautifulSoup(get(url, params={"locale": "zh"}).text, "html.parser")
     h2 = soup.select_one("h2.title")
     cur = h2.select_one(".current-title") if h2 else None
@@ -104,7 +121,7 @@ def javdb(code):
         "source_url": url,
         "title": title,
         "title_orig": orig.get_text(" ", strip=True) if orig else "",
-        "cover": cover["src"] if cover else "",
+        "cover": cover["src"] if cover else hit.get("cover", ""),
         "date": txt("日期"),
         "runtime": int(runtime.group()) if runtime else 0,
         "director": txt("導演"),
@@ -196,6 +213,53 @@ def guess_dmm_cover(code):
     return ""
 
 
+def _jp_runs(text):
+    """Runs of kana/kanji long enough to identify a title."""
+    return [m for m in re.findall(r"[\u3040-\u30ff\u3400-\u9fff々ー・！？]{6,}", text)]
+
+
+def keyword_cover(name):
+    """For a file without a 番號: search javdb by the longest Japanese run in its name and
+    accept a hit only when its title shares a long stretch of that text."""
+    runs = sorted(_jp_runs(re.sub(r"\.[^.]+$", "", name)), key=len, reverse=True)
+    for q in runs[:2]:
+        for h in javdb_search(q):
+            t = h["title"]
+            if any(q[i:i + 8] in t for i in range(0, max(1, len(q) - 7))) and h["cover"]:
+                return h
+    return None
+
+
+# MGStage's own pages are region-locked, but its image CDN serves covers at a fixed path:
+# images/{label folder}/{series}/{number}/pb_e_{番號}.jpg. Prestige and the amateur labels
+# (LUXU, JAC, MAAN, GANA…) are not on DMM, so this is where their covers come from.
+MGS_DIRS = ("prestige", "prestigepremium", "doc", "jackson", "luxutv", "nanpatv", "shiroutotv", "garea", "kanbi", "ara")
+MGS_PREFIX = {"JAC": "390", "JNT": "390", "GANA": "200", "MIUM": "300", "MAAN": "300", "NTK": "300", "LUXU": "259", "ARA": "261", "SIRO": ""}
+
+
+def guess_mgs_cover(code):
+    m = re.match(r"^(\d*)([A-Z]+)-(\d+)$", code.upper())
+    if not m:
+        return ""
+    pre, letters, num = m.groups()
+    codes = [code.upper()]
+    if not pre and MGS_PREFIX.get(letters):
+        codes.append(f"{MGS_PREFIX[letters]}{letters}-{num}")
+    if pre:
+        codes.append(f"{letters}-{num}")
+    for c in dict.fromkeys(codes):
+        series, n = c.lower().rsplit("-", 1)
+        for d in MGS_DIRS:
+            url = f"https://image.mgstage.com/images/{d}/{series}/{n}/pb_e_{c.lower()}.jpg"
+            try:
+                r = S.head(url, timeout=15, allow_redirects=False)
+            except requests.RequestException:
+                continue
+            if r.status_code == 200 and int(r.headers.get("content-length") or 0) > 20000:
+                return url
+    return ""
+
+
 def lookup(code):
     """javbus first (tolerates polite scripted lookups); javdb only as a fallback,
     and switched off for the rest of the run once its bot protection refuses us."""
@@ -216,8 +280,65 @@ def lookup(code):
         except Exception as e:
             print(f"   javdb error: {e}", flush=True)
     if meta and not meta.get("cover"):
-        meta["cover"] = guess_dmm_cover(code)
+        meta["cover"] = guess_dmm_cover(code) or guess_mgs_cover(code)
+    if meta and not meta.get("cover") and JAVDB_OK:
+        try:
+            hit = javdb_find(code)
+            meta["cover"] = hit["cover"] if hit else ""
+        except RateLimited as e:
+            JAVDB_OK = False
+            print(f"   javdb refused ({e}); javdb fallback off for this run", flush=True)
+        except Exception as e:
+            print(f"   javdb error: {e}", flush=True)
     return meta
+
+
+COVER_V = 2  # bump when the cover backfill learns a new source, to retry every miss once
+
+
+def backfill_covers(videos):
+    global JAVDB_OK
+    miss = [v for v in videos if not (v.get("meta") or {}).get("cover") and v.get("cover_v", 0) < COVER_V]
+    print(f"{len(miss)} videos without cover", flush=True)
+    cache = {}
+    for i, v in enumerate(miss, 1):
+        code, how = v.get("code"), "-"
+        try:
+            if code:
+                if code not in cache:
+                    url = guess_dmm_cover(code) or guess_mgs_cover(code)
+                    hit = None if url or not JAVDB_OK else javdb_find(code)
+                    cache[code] = (url, hit)
+                url, hit = cache[code]
+                if url:
+                    v.setdefault("meta", {})["cover"], how = url, "mgstage" if "mgstage" in url else "dmm"
+                elif hit and v.get("meta_status") != "ok":
+                    meta = javdb(code, hit)  # no metadata yet: take javdb's whole record
+                    if meta:
+                        v["meta"], v["meta_status"], v["meta_at"], how = meta, "ok", now_iso(), "javdb+meta"
+                elif hit and hit["cover"]:
+                    v.setdefault("meta", {})["cover"], how = hit["cover"], "javdb"
+            elif JAVDB_OK:
+                hit = keyword_cover(v.get("name", ""))
+                if hit:
+                    v.setdefault("meta", {})["cover"], how = hit["cover"], f"keyword ({hit['code']})"
+        except RateLimited as e:
+            JAVDB_OK = False
+            print(f"   javdb refused ({e}); javdb off for this run, DMM/MGStage continue", flush=True)
+            cache.pop(code, None)
+            continue
+        except Exception as e:
+            print(f"   {code or v.get('name', '')[:30]}: error {e}", flush=True)
+            continue
+        if (v.get("meta") or {}).get("cover") or JAVDB_OK:
+            v["cover_v"] = COVER_V  # a miss counts as checked only when every source was asked
+        v.pop("cover_checked", None)
+        print(f"[{i}/{len(miss)}] {code or v.get('name', '')[:30]}: {how}", flush=True)
+        if i % 20 == 0:
+            save_json(VIDEOS_PATH, videos)
+    save_json(VIDEOS_PATH, videos)
+    left = sum(1 for v in videos if not (v.get("meta") or {}).get("cover"))
+    print(f"done. still without cover: {left}", flush=True)
 
 
 def main():
@@ -231,19 +352,7 @@ def main():
 
     videos = load_json(VIDEOS_PATH, [])
     if "--covers" in args:
-        # Backfill: give every video with a 番號 but no cover a DMM cover if one exists.
-        miss = [v for v in videos if v.get("code") and not (v.get("meta") or {}).get("cover")
-                and not v.get("cover_checked")]
-        print(f"{len(miss)} videos without cover", flush=True)
-        for i, v in enumerate(miss, 1):
-            url = guess_dmm_cover(v["code"])
-            v["cover_checked"] = True
-            if url:
-                v.setdefault("meta", {})["cover"] = url
-            print(f"[{i}/{len(miss)}] {v['code']}: {url or '-'}", flush=True)
-            if i % 50 == 0:
-                save_json(VIDEOS_PATH, videos)
-        save_json(VIDEOS_PATH, videos)
+        backfill_covers(videos)
         return
     todo = [v for v in videos if v.get("code") and (
         not v.get("meta_status") or v["meta_status"] == "error"

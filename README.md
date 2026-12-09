@@ -14,7 +14,7 @@ PikPak 分享「LTX大合集_yg归档」的影片索引站，以 Docker 容器�
 | `server/pikpak.py` | 用你的 PikPak 帳號操作：讀來源分享、保存到「LTX收藏」、移到回收站、取得播放連結 |
 | `server/scan.py` | 增量掃描來源分享，**只重掃檔案數或修改時間有變的資料夾** |
 | `server/nas.py` | NAS 影片資料夾：掃描、和 PikPak 同番號的影片合併成一筆（`sources`）、串流路徑與簽名 |
-| `scripts/fetch_meta.py` | 用番號查 javbus（主要）/ javdb（備援），存片名、封面 URL、演員、片商、日期、時長、標籤 |
+| `scripts/fetch_meta.py` | 用番號查 javbus（主要）/ javdb（備援），存片名、封面 URL、演員、片商、日期、時長、標籤。沒封面時依序找 DMM、MGStage 圖片、javdb（沒有番號的用檔名關鍵字搜尋，標題明顯相符才採用），真的找不到才留空 |
 | `Dockerfile`、`docker-compose.yml` | 容器設定 |
 
 ### videos.json 欄位
