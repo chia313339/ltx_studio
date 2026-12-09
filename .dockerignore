@@ -7,3 +7,4 @@ data/.session_secret
 **/__pycache__
 _site
 *.user.js
+docker-compose.override.yml

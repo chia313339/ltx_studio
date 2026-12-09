@@ -7,6 +7,9 @@ import asyncio
 
 from common import (STATE_PATH, VIDEOS_PATH, VIDEO_EXT, load_json,
                     now_iso, parse_code, save_json)
+from nas import has_pikpak
+
+PIKPAK_FIELDS = ("parent_id", "top_id", "link_v", "pikpak_time")
 
 
 B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -77,7 +80,7 @@ async def scan(pk, progress=lambda done, total, text: None, full=False):
     top = [f for f in items if f.get("kind") == "drive#folder"]
 
     # Records with an older link format open only the share root: list everything once.
-    if any(v.get("link_v") != LINK_VERSION for v in videos):
+    if any(v.get("link_v") != LINK_VERSION for v in videos if has_pikpak(v)):
         full = True
     changed = []
     for f in top:
@@ -105,9 +108,16 @@ async def scan(pk, progress=lambda done, total, text: None, full=False):
                 by_id[v["id"]] = v
                 added += 1
         # Drop files that vanished from this folder (older records have no top_id: match by folder name).
-        gone = [k for k, x in by_id.items() if k not in seen and (
+        gone = [k for k, x in by_id.items() if k not in seen and has_pikpak(x) and (
             x.get("top_id") == f["id"] or (not x.get("top_id") and f["name"] in x.get("path", "").split("/")))]
         for vid in gone:
+            x = by_id[vid]
+            if (x.get("nas") or {}).get("rel"):
+                # Still on the NAS: keep the record as a NAS-only video.
+                for k in PIKPAK_FIELDS:
+                    x.pop(k, None)
+                x.update(sources=["nas"], folder_url="", thumb="")
+                continue
             del by_id[vid]
             removed += 1
         folders_state[f["id"]] = {"name": f["name"], "sig": sig, "url": folder_link(pk, prefix + [f["id"]]), "scanned_at": scan_time}

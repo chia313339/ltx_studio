@@ -7,6 +7,8 @@ Serves the single-page site and a small JSON API:
 import asyncio
 import hashlib
 import hmac
+import ipaddress
+import mimetypes
 import os
 import re
 import secrets
@@ -20,10 +22,12 @@ sys.path.insert(0, SCRIPTS)
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
+from urllib.parse import quote  # noqa: E402
 
 from common import DATA_DIR, STATE_PATH, VIDEOS_PATH, load_json, now_iso, save_json  # noqa: E402
 from pikpak import PikPak, PikPakError  # noqa: E402
 from scan import scan  # noqa: E402
+import nas  # noqa: E402
 
 SEED_DIR = os.path.join(ROOT, "seed")
 FAV_PATH = os.path.join(DATA_DIR, "favorites.json")
@@ -71,6 +75,46 @@ def _valid(token):
 def auth(request: Request):
     if not _valid(request.cookies.get(COOKIE)):
         raise HTTPException(401, "請先登入")
+
+
+# ---------- LAN or not ----------
+# A visitor is on the LAN when their address is private, or when it equals what the
+# site's own host name resolves to: at home, the browser and the server sit behind
+# the same router, so requests to the public name arrive from the home's public IP.
+_DNS = {}
+
+
+async def _host_ips(host):
+    hit = _DNS.get(host)
+    if hit and hit[0] > time.time():
+        return hit[1]
+    try:
+        infos = await asyncio.wait_for(asyncio.get_running_loop().getaddrinfo(host, None), 3)
+        ips = {i[4][0] for i in infos}
+    except Exception:
+        ips = set()
+    _DNS[host] = (time.time() + 300, ips)
+    return ips
+
+
+async def lan_check(request: Request):
+    ip = request.client.host if request.client else ""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False, "unknown"
+    if addr.is_private or addr.is_loopback or addr.is_link_local:
+        return True, "private"
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    host = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        return False, "public"  # reached by IP: nothing to compare with
+    except ValueError:
+        pass
+    if host and ip in await _host_ips(host):
+        return True, "same-public-ip"
+    return False, "public"
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -136,8 +180,19 @@ FAV_LOCK = asyncio.Lock()
 BUSY = set()
 
 
+_VCACHE = {"key": None, "by_id": {}}
+
+
 def _video(vid):
-    v = next((x for x in load_json(VIDEOS_PATH, []) if x["id"] == vid), None)
+    # Video seeking sends many range requests: reread the 5 MB database only when it changed.
+    try:
+        st = os.stat(VIDEOS_PATH)
+        key = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = None
+    if key != _VCACHE["key"]:
+        _VCACHE.update(key=key, by_id={x["id"]: x for x in load_json(VIDEOS_PATH, [])})
+    v = _VCACHE["by_id"].get(vid)
     if not v:
         raise HTTPException(404, "找不到這部影片")
     return v
@@ -177,7 +232,14 @@ async def add_favorite(vid: str):
     v = _video(vid)
     with _Busy(vid):
         cur = load_json(FAV_PATH, {}).get(vid)
-        if cur and await pk.find_saved(cur["my_id"]):
+        if nas.has_nas(v):
+            # On the NAS: a favorite is just a mark here; PikPak is left alone.
+            if cur:
+                return {"ok": True, "fav": cur}
+            entry = {"local": True, "at": now_iso(), "code": v.get("code", "")}
+            await _set_fav(vid, entry)
+            return {"ok": True, "fav": entry}
+        if cur and cur.get("my_id") and await pk.find_saved(cur["my_id"]):
             return {"ok": True, "fav": cur}
         my_id, folder = await pk.save(vid)
         entry = {"my_id": my_id, "my_folder": folder, "at": now_iso(), "code": v.get("code", "")}
@@ -191,31 +253,62 @@ async def remove_favorite(vid: str):
     if not cur:
         return {"ok": True, "trashed": False}
     with _Busy(vid):
-        trashed = await pk.trash(cur["my_id"])
+        trashed = await pk.trash(cur["my_id"]) if cur.get("my_id") else False
         await _set_fav(vid, None)
-        return {"ok": True, "trashed": trashed}
+        return {"ok": True, "trashed": trashed, "local": not cur.get("my_id")}
 
 
 @app.get("/api/play/{vid}", dependencies=[Depends(auth)])
-async def play(vid: str):
+async def play(vid: str, request: Request):
+    v = _video(vid)
+    on_nas, on_pk = nas.has_nas(v), nas.has_pikpak(v)
+    lan, why = await lan_check(request)
+    want = request.query_params.get("src")
+    if want not in ("nas", "pikpak") or (want == "nas" and not on_nas) or (want == "pikpak" and not on_pk):
+        # Auto: the NAS at home (less latency), PikPak outside; whichever exists otherwise.
+        want = "nas" if on_nas and (lan or not on_pk) else "pikpak"
+    print(f"play src={want} lan={lan} ({why}) nas={on_nas} pikpak={on_pk}", flush=True)
+    alt = {"nas": "pikpak" if on_pk else "", "pikpak": "nas" if on_nas else ""}[want]
+    base = {"source": want, "alt": alt, "lan": lan, "folder_url": v.get("folder_url", "")}
+    if want == "nas":
+        if not nas.file_path(v):
+            raise HTTPException(404, "NAS 上找不到這個檔案，請先按「NAS更新」")
+        url = f"api/nas/{quote(vid)}?t={nas.sign_stream(SECRET, vid)}"
+        name = v.get("name", "")
+        return {**base, "name": name, "mime": mimetypes.guess_type(name)[0] or "",
+                "stream": url, "download": url + "&dl=1"}
     cur = load_json(FAV_PATH, {}).get(vid)
-    if not cur:
-        # Not saved: play the file straight from the source share.
-        v = _video(vid)
+    if not (cur and cur.get("my_id")):
+        # Not saved in my PikPak: play the file straight from the source share.
         info = await pk.share_play_info(v["id"])
-        info["folder_url"] = v.get("folder_url", "")
-        info["from_share"] = True
-        return info
+        return {**info, **base, "from_share": True}
     info = await pk.play_info(cur["my_id"])
     if info is None:
         # Deleted in PikPak directly: fix the list.
         await _set_fav(vid, None)
         return JSONResponse({"missing": True}, status_code=410)
-    return info
+    return {**base, **info}
+
+
+@app.get("/api/nas/{vid}")
+async def nas_stream(vid: str, request: Request):
+    # Cookie for the site's own player; a signed link for external players.
+    if not (_valid(request.cookies.get(COOKIE)) or nas.valid_stream(SECRET, vid, request.query_params.get("t"))):
+        raise HTTPException(401, "請先登入")
+    path = nas.file_path(_video(vid))
+    if not path:
+        raise HTTPException(404, "NAS 上找不到這個檔案")
+    mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+    if request.query_params.get("dl") == "1":
+        return FileResponse(path, media_type=mime, filename=os.path.basename(path))
+    return FileResponse(path, media_type=mime)
 
 
 # ---------- 更新來源 ----------
-STAGES = [("scan", "掃描 PikPak", 25), ("meta", "抓番號資料", 65), ("covers", "補封面", 10)]
+STAGES = {
+    "pikpak": [("scan", "掃描 PikPak", 25), ("meta", "抓番號資料", 65), ("covers", "補封面", 10)],
+    "nas": [("scan", "掃描 NAS", 10), ("meta", "抓番號資料", 80), ("covers", "補封面", 10)],
+}
 JOB = {"running": False, "ok": None, "log": []}
 
 
@@ -229,7 +322,7 @@ def _progress(stage, done, total, text=""):
     if text:
         _log(text)
     pct = 0.0
-    for key, _, w in STAGES:
+    for key, _, w in STAGES[JOB.get("source", "pikpak")]:
         if key == stage:
             pct += w * (done / total if total else 0)
             break
@@ -257,10 +350,16 @@ async def _script(stage, args):
         raise RuntimeError(f"{args[0]} 結束代碼 {proc.returncode}")
 
 
-async def _run_update(full=False):
+async def _run_update(full=False, source="pikpak"):
     try:
-        res = await scan(pk, lambda d, t, text: _progress("scan", d, t, text), full=full)
-        _log(f"掃描完成：新增 {res['added']}、移除 {res['removed']}，共 {res['total']} 部")
+        if source == "nas":
+            res = nas.scan(lambda d, t, text: _progress("scan", d, t, text))
+            _log(f"NAS 掃描完成：共 {res['total']} 部")
+        else:
+            res = await scan(pk, lambda d, t, text: _progress("scan", d, t, text), full=full)
+            # A video that is new in PikPak may already be on the NAS: join them.
+            nas.merge()
+            _log(f"掃描完成：新增 {res['added']}、移除 {res['removed']}，共 {res['total']} 部")
         JOB["added"] = res["added"]
         await _script("meta", ["fetch_meta.py", "--minutes", "240"])
         await _script("covers", ["fetch_meta.py", "--covers"])
@@ -277,14 +376,16 @@ async def start_update(request: Request):
     if JOB["running"]:
         return {"ok": True, "already": True}
     full = (request.query_params.get("full") == "1")
+    source = "nas" if request.query_params.get("source") == "nas" else "pikpak"
     JOB.clear()
     JOB.update(running=True, ok=None, error="", started_at=now_iso(), finished_at="", stage="scan",
-               stage_done=0, stage_total=0, pct=0, log=[], added=None)
-    asyncio.create_task(_run_update(full))
+               stage_done=0, stage_total=0, pct=0, log=[], added=None, source=source)
+    asyncio.create_task(_run_update(full, source))
     return {"ok": True}
 
 
 @app.get("/api/update", dependencies=[Depends(auth)])
 async def update_status():
     return JSONResponse({**JOB, "log": JOB.get("log", [])[-15:],
-                         "stages": [{"key": k, "name": n} for k, n, _ in STAGES]}, headers=NO_CACHE)
+                         "stages": [{"key": k, "name": n} for k, n, _ in STAGES[JOB.get("source", "pikpak")]]},
+                        headers=NO_CACHE)

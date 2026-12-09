@@ -9,3 +9,5 @@ data/pikpak_session.json
 data/.session_secret
 appdata/*
 !appdata/.gitkeep
+docker-compose.override.yml
+data/nas_files.json
