@@ -705,7 +705,15 @@ async function playVideo(v, src){
     }
     $('#player').classList.remove('hidden');
     vid.play().catch(() => {});
-    vid.onerror = () => toast(`這個格式瀏覽器可能無法直接播放，可以按${body.folder_url ? '「在 PikPak 開啟」或' : ''}「下載」${body.alt ? '，或改用另一個來源' : ''}。`, 10000);
+    vid.onerror = () => {
+      if (body.source === 'pikpak' && body.alt === 'nas') {
+        closePlayer();
+        playVideo(v, 'nas').then(() => toast('PikPak 上這部是瀏覽器無法播放的格式（H.265 / TS），已自動改用 NAS 播放。', 8000));
+        return;
+      }
+      const ext = document.documentElement.classList.contains('mobile') ? '用下方的 PikPak App 或外部播放器按鈕開啟' : '按「下載」後用 VLC 等播放器開啟';
+      toast(`這部影片的格式瀏覽器無法直接播放${body.source === 'pikpak' ? '（PikPak 版本多為 H.265）' : ''}，請${ext}。`, 12000);
+    };
   } catch (e) { toast('❌ ' + esc(e.message), 10000); }
 }
 // Hand the stream to another app on phones. These are plain links the user taps,

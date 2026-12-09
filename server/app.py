@@ -321,61 +321,13 @@ async def play(vid: str, request: Request):
     if not (cur and cur.get("my_id")):
         # Not saved in my PikPak: play the file straight from the source share.
         info = await pk.share_play_info(v["id"])
-        _probe_later(info, request)
         return {**info, **base, "from_share": True}
     info = await pk.play_info(cur["my_id"])
     if info is None:
         # Deleted in PikPak directly: fix the list.
         await _set_fav(vid, None)
         return JSONResponse({"missing": True}, status_code=410)
-    _probe_later(info, request)
     return {**base, **info}
-
-
-_PROBES = set()
-
-
-def _probe_later(info, request):
-    """Log what PikPak's links answer (status and type only), to see why a browser can't play them."""
-    origin = f"{request.url.scheme}://{request.headers.get('host', '')}/"
-    t = asyncio.create_task(_probe(info, origin))
-    _PROBES.add(t)
-    t.add_done_callback(_PROBES.discard)
-
-
-async def _probe(info, origin):
-    import httpx
-    out = []
-    async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
-        for kind in ("stream", "download"):
-            url = info.get(kind)
-            if not url:
-                out.append(f"{kind}=none")
-                continue
-            for ref in ("", origin):
-                h = {"Range": "bytes=0-1", "User-Agent": "Mozilla/5.0"}
-                if ref:
-                    h["Referer"] = ref
-                try:
-                    r = await client.get(url, headers=h)
-                    out.append(f"{kind}{'+ref' if ref else ''}={r.status_code} {r.headers.get('content-type', '-')} "
-                               f"{r.headers.get('content-range', '')} acao={r.headers.get('access-control-allow-origin', '-')}")
-                except Exception as e:
-                    out.append(f"{kind}{'+ref' if ref else ''}=ERR {type(e).__name__}")
-            if url == info.get("stream") and kind == "stream" and info.get("download") == url:
-                break
-    print("pikpak probe: mime=" + (info.get("mime") or "-") + " | " + " | ".join(out), flush=True)
-    url = info.get("stream") or info.get("download")
-    if url:
-        try:
-            async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
-                r = await client.get(url, headers={"Range": "bytes=0-1048575", "User-Agent": "Mozilla/5.0"})
-            head = r.content
-            tags = [t for t in (b"ftyp", b"moov", b"mdat", b"avc1", b"hvc1", b"hev1", b"av01", b"mp4a", b"ac-3") if t in head]
-            print(f"pikpak head: first16={head[:16].hex()} brand={head[8:12]!r} tags={[t.decode() for t in tags]} "
-                  f"mkv={head[:4] == bytes.fromhex('1a45dfa3')} ts={head[:1] == b'G'}", flush=True)
-        except Exception as e:
-            print("pikpak head: ERR", type(e).__name__, flush=True)
 
 
 @app.get("/api/nas/{vid}")
