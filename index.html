@@ -31,8 +31,8 @@ header{position:sticky;top:0;z-index:20;background:rgba(17,19,23,.92);backdrop-f
 .bar{max-width:1440px;margin:0 auto;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center}
 .brand{font-weight:700;font-size:17px;white-space:nowrap;cursor:pointer;color:var(--text)}
 .brand span{color:var(--accent)}
-.search{flex:1 1 520px;display:flex;flex-wrap:wrap;gap:8px;min-width:0}
-.search input{flex:1 1 240px;min-width:0;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel2)}
+.search{flex:1 1 420px;display:flex;gap:8px;min-width:0}
+.search input{flex:1 1 auto;min-width:0;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel2)}
 .search input:focus{outline:2px solid var(--accent);border-color:transparent}
 select{padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--panel2)}
 .btn{padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;white-space:nowrap}
@@ -42,14 +42,25 @@ select{padding:8px;border-radius:8px;border:1px solid var(--line);background:var
 .btn:disabled{opacity:.5;cursor:default}
 
 main{max-width:1440px;margin:0 auto;padding:16px}
+.actions{display:flex;gap:8px;align-items:center}
+.menu-toggle{display:none;font-size:18px;line-height:1;padding:7px 12px}
+.listbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
+.listbar select{min-width:0}
 .summary{color:var(--muted);margin:4px 0 14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
 
 /* grid */
 .grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}
 @media (max-width:1100px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:860px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media (max-width:900px){.search{order:3;flex-basis:100%}#updateBtn{margin-left:auto}}
-@media (max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.search select{flex:1 1 auto;min-width:0}}
+@media (max-width:900px){
+  .search{order:3;flex-basis:100%}
+  .menu-toggle{display:inline-block;margin-left:auto;order:2}
+  .actions{display:none;position:absolute;right:16px;top:calc(100% - 4px);flex-direction:column;align-items:stretch;min-width:180px;padding:8px;
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.45);z-index:30}
+  .actions.open{display:flex}
+  .bar{position:relative}
+}
+@media (max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.listbar select{flex:1 1 auto}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column;transition:transform .12s,border-color .12s}
 .card:hover{transform:translateY(-2px);border-color:#444b57}
 .thumb{position:relative;display:block;aspect-ratio:379/538;background:var(--panel2);overflow:hidden}
@@ -181,31 +192,38 @@ section.rec h3{font-size:16px;margin:0 0 12px;display:flex;align-items:center;ga
     </div>
     <div class="bar">
       <a class="brand" href="#/" title="回首頁">LTX <span>影片檢索</span></a>
-      <form class="search" id="searchForm">
+      <form class="search" id="searchForm" role="search">
         <input id="q" type="search" placeholder="搜尋番號、片名、演員、片商、標籤、資料夾…（空白分隔多個關鍵字，可用 演員:名字、標籤:名字）">
-        <select id="sort" title="排序">
-          <option value="imported">導入時間（新→舊）</option>
-          <option value="imported_asc">導入時間（舊→新）</option>
-          <option value="date">發行日期（新→舊）</option>
-          <option value="date_asc">發行日期（舊→新）</option>
-          <option value="code">番號 A→Z</option>
-        </select>
-        <button type="button" class="btn" id="favFilter" title="只看已收藏的影片">☆ 已收藏</button>
         <button class="btn">搜尋</button>
       </form>
-      <button class="btn primary" id="updateBtn" title="掃描 PikPak 新檔案並抓取番號資料">⟳ 更新來源</button>
+      <button type="button" class="btn menu-toggle" id="menuBtn" aria-label="選單" aria-expanded="false" aria-controls="actions">☰</button>
+      <div class="actions" id="actions">
+        <button class="btn primary" id="updateBtn" title="掃描 PikPak 新檔案並抓取番號資料">⟳ pikpak更新</button>
+        <button class="btn" id="logoutBtn">登出</button>
+      </div>
     </div>
   </header>
-  <main id="view"></main>
+  <main>
+    <div class="listbar hidden" id="listbar">
+      <select id="sort" title="排序">
+        <option value="imported">導入時間（新→舊）</option>
+        <option value="imported_asc">導入時間（舊→新）</option>
+        <option value="date">發行日期（新→舊）</option>
+        <option value="date_asc">發行日期（舊→新）</option>
+        <option value="code">番號 A→Z</option>
+      </select>
+      <button type="button" class="btn" id="favFilter" title="只看已收藏的影片">☆ 已收藏</button>
+    </div>
+    <div id="view"></div>
+  </main>
 </div>
 
 <div id="updateModal" class="modal hidden">
   <div class="box">
-    <h3>更新來源</h3>
+    <h3>pikpak更新</h3>
     <p>由伺服器執行：只掃描 PikPak 上有變動的資料夾，替新影片抓番號資料和封面。進度會顯示在頁面最上方，期間可以照常瀏覽，關掉網頁也會繼續跑。</p>
     <div class="log" id="updLog">最近一次掃描：—</div>
     <div class="row">
-      <button class="btn" id="logoutBtn">登出</button>
       <button class="btn" id="closeModal">關閉</button>
       <button class="btn primary" id="runUpdate">開始更新</button>
     </div>
@@ -324,6 +342,7 @@ function go(path, params){
 function render(){
   const { path, params } = parseHash();
   const m = path.match(/^\/v\/(.+)$/);
+  $('#listbar').classList.toggle('hidden', !!m);
   if (m) return renderDetail(decodeURIComponent(m[1]));
   renderList(params);
 }
@@ -406,7 +425,7 @@ function renderList(params){
       <div>${q || favOnly ? `${favOnly ? '★ 已收藏' : ''}${q && favOnly ? '中' : ''}${q ? `「${esc(q)}」` : ''}找到 <b>${list.length}</b> 部` : `共 <b>${VIDEOS.length}</b> 部影片（${withMeta} 部有番號資料）`}　第 ${page} / ${pages} 頁</div>
       <div>最近更新：${esc(fmtTime(STATE.last_scan)) || '—'}</div>
     </div>
-    ${slice.length ? `<div class="grid">${slice.map(cardHTML).join('')}</div>` : `<div class="empty">${favOnly && !Object.keys(FAVS).length ? '還沒有收藏的影片，到影片詳細頁按「☆ 收藏」' : VIDEOS.length ? '沒有符合的影片' : '資料庫是空的，請按右上角「更新來源」'}</div>`}
+    ${slice.length ? `<div class="grid">${slice.map(cardHTML).join('')}</div>` : `<div class="empty">${favOnly && !Object.keys(FAVS).length ? '還沒有收藏的影片，到影片詳細頁按「☆ 收藏」' : VIDEOS.length ? '沒有符合的影片' : '資料庫是空的，請按右上角「pikpak更新」'}</div>`}
     ${pagerHTML(page, pages)}`;
   $('#view').querySelectorAll('.pager button[data-p]').forEach(b => b.onclick = () => {
     const p = new URLSearchParams(params); p.set('p', b.dataset.p); go('/', p); window.scrollTo(0,0);
@@ -741,7 +760,15 @@ async function start(){
     go('/', listParams(!on));
   };
   $('#sort').addEventListener('change', () => $('#searchForm').requestSubmit());
-  $('#updateBtn').onclick = openModal;
+  $('#updateBtn').onclick = () => { closeMenu(); openModal(); };
+  const closeMenu = () => { $('#actions').classList.remove('open'); $('#menuBtn').setAttribute('aria-expanded', 'false'); };
+  $('#menuBtn').onclick = e => {
+    e.stopPropagation();
+    const open = $('#actions').classList.toggle('open');
+    $('#menuBtn').setAttribute('aria-expanded', String(open));
+  };
+  document.addEventListener('click', e => { if (!e.target.closest('#actions')) closeMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
   $('#closeModal').onclick = () => $('#updateModal').classList.add('hidden');
   $('#runUpdate').onclick = runUpdate;
   $('#logoutBtn').onclick = async () => { try { await api('logout', { method: 'POST' }); } catch {} location.reload(); };
