@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>LTX 影片檢索</title>
+<style>
+:root{
+  --bg:#111317;--panel:#1a1d23;--panel2:#22262e;--line:#2d323b;--text:#e7e9ee;--muted:#9aa1ad;
+  --accent:#e0466e;--accent2:#f28aa5;--link:#7fb4ff;--ok:#3fb27f;--warn:#e3a33b;
+  --radius:10px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+a{color:var(--link);text-decoration:none}
+a:hover{text-decoration:underline}
+button,input,select{font:inherit;color:inherit}
+.hidden{display:none!important}
+
+/* gate */
+#gate{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);z-index:100}
+#gate form{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:28px;width:min(340px,90vw);text-align:center}
+#gate h1{font-size:18px;margin:0 0 16px}
+#gate input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);margin-bottom:12px}
+#gate .err{color:var(--accent2);min-height:20px;font-size:13px}
+
+/* header */
+header{position:sticky;top:0;z-index:20;background:rgba(17,19,23,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.bar{max-width:1440px;margin:0 auto;padding:12px 16px;display:flex;gap:12px;align-items:center}
+.brand{font-weight:700;font-size:17px;white-space:nowrap;cursor:pointer;color:var(--text)}
+.brand span{color:var(--accent)}
+.search{flex:1;display:flex;gap:8px;min-width:0}
+.search input{flex:1;min-width:0;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel2)}
+.search input:focus{outline:2px solid var(--accent);border-color:transparent}
+select{padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--panel2)}
+.btn{padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{filter:brightness(1.1)}
+.btn:disabled{opacity:.5;cursor:default}
+
+main{max-width:1440px;margin:0 auto;padding:16px}
+.summary{color:var(--muted);margin:4px 0 14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+
+/* grid */
+.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}
+@media (max-width:1100px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:860px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.bar{flex-wrap:wrap}.search{order:3;flex-basis:100%}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column;transition:transform .12s,border-color .12s}
+.card:hover{transform:translateY(-2px);border-color:#444b57}
+.thumb{position:relative;display:block;aspect-ratio:379/538;background:var(--panel2);overflow:hidden}
+/* Official covers (DMM *pl.jpg) hold back+front side by side: show the front half (right side). */
+.thumb img{width:100%;height:100%;object-fit:cover;object-position:right center;display:block}
+.thumb img.shot{object-position:center}
+.thumb .code{position:absolute;left:6px;top:6px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;font-weight:600;padding:2px 7px;border-radius:5px;letter-spacing:.3px}
+.thumb .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-weight:700;font-size:18px}
+.info{padding:9px 10px 11px;display:flex;flex-direction:column;gap:4px;flex:1}
+.title{font-size:13.5px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--text)}
+.meta{font-size:12px;color:var(--muted)}
+.actors{font-size:12.5px;display:flex;flex-wrap:wrap;gap:2px 8px}
+.actors a{color:var(--accent2)}
+
+/* pager */
+.pager{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:24px 0 8px}
+.pager button{min-width:38px;padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+.pager button.cur{background:var(--accent);border-color:var(--accent);color:#fff}
+.pager button:disabled{opacity:.4;cursor:default}
+
+/* detail */
+.back{margin-bottom:12px;display:inline-block;cursor:pointer;color:var(--muted)}
+.detail{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:24px;align-items:start}
+@media (max-width:900px){.detail{grid-template-columns:1fr}}
+.cover{position:relative;display:block;border-radius:var(--radius);overflow:hidden;background:var(--panel2);border:1px solid var(--line)}
+.cover img{width:100%;display:block}
+.cover .play{position:absolute;right:12px;bottom:12px;background:rgba(224,70,110,.92);color:#fff;padding:7px 14px;border-radius:999px;font-weight:600;font-size:13px}
+.cover .ph{aspect-ratio:800/538;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:28px;font-weight:700}
+.hint{color:var(--muted);font-size:12px;margin-top:8px}
+h2.dtitle{font-size:20px;line-height:1.4;margin:0 0 4px}
+.orig{color:var(--muted);font-size:13px;margin-bottom:14px}
+table.kv{width:100%;border-collapse:collapse}
+table.kv th{width:84px;text-align:left;color:var(--muted);font-weight:500;vertical-align:top;padding:6px 8px 6px 0;white-space:nowrap}
+table.kv td{padding:6px 0;word-break:break-word}
+table.kv tr+tr{border-top:1px solid var(--line)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-block;padding:2px 9px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);font-size:12.5px;color:var(--text)}
+.chip:hover{border-color:var(--accent);text-decoration:none}
+.chip.actor{color:var(--accent2)}
+.badge{display:inline-block;font-size:11px;padding:1px 7px;border-radius:5px;background:var(--panel2);color:var(--muted);border:1px solid var(--line)}
+.badge.none{color:var(--warn);border-color:#5a4520}
+.samples{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:20px}
+.samples img{width:100%;aspect-ratio:3/2;object-fit:cover;border-radius:6px;background:var(--panel2);cursor:zoom-in}
+section.rec{margin-top:36px}
+section.rec h3{font-size:16px;margin:0 0 12px;display:flex;align-items:center;gap:10px}
+
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;width:min(520px,100%);max-height:90vh;overflow:auto}
+.modal h3{margin:0 0 10px}
+.modal p{color:var(--muted);margin:6px 0 12px;font-size:13px}
+.modal input{width:100%;padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);margin:4px 0 12px}
+.modal .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.log{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12.5px;min-height:44px;white-space:pre-wrap;margin-bottom:12px}
+/* favorites */
+.thumb .fav{position:absolute;right:6px;bottom:6px;width:28px;height:28px;border-radius:50%;background:rgba(224,70,110,.95);color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.btn.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.favrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+.favbtn{font-weight:600}
+.favbtn.saved{background:var(--accent);border-color:var(--accent);color:#fff}
+.favnote{color:var(--muted);font-size:12px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 16px;z-index:70;max-width:min(560px,92vw);box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:13.5px}
+/* update progress bar (top of page, non-blocking) */
+#prog{border-bottom:1px solid var(--line);background:var(--panel)}
+#prog .in{max-width:1440px;margin:0 auto;padding:7px 16px 8px;display:flex;flex-direction:column;gap:5px}
+#prog .row1{display:flex;gap:10px;align-items:center;font-size:12.5px;flex-wrap:wrap}
+#prog .txt{flex:1;min-width:0}
+#prog .pct{font-weight:700;font-variant-numeric:tabular-nums}
+#prog .x{background:none;border:0;color:var(--muted);cursor:pointer;font-size:16px;line-height:1;padding:0 2px}
+#prog .track{height:6px;border-radius:99px;background:var(--panel2);overflow:hidden}
+#prog .fill{height:100%;width:0;border-radius:99px;background:var(--accent);transition:width .6s ease}
+#prog.running .fill{background-image:linear-gradient(45deg,rgba(255,255,255,.22) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.22) 50%,rgba(255,255,255,.22) 75%,transparent 75%);background-size:16px 16px;animation:stripes .8s linear infinite}
+#prog.done .fill{background:var(--ok)}
+#prog.fail .fill{background:#c0392b}
+#prog .steps{display:flex;gap:4px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+#prog .steps span.cur{color:var(--text);font-weight:600}
+#prog .steps span.ok{color:var(--ok)}
+#prog .steps span.bad{color:#e46b5d}
+@keyframes stripes{from{background-position:0 0}to{background-position:16px 0}}
+#lightbox{position:fixed;inset:0;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;z-index:60;cursor:zoom-out}
+#lightbox img{max-width:94vw;max-height:92vh}
+#player{position:fixed;inset:0;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:65;padding:16px;gap:10px}
+#player video{max-width:96vw;max-height:80vh;background:#000;border-radius:8px}
+#player .ptitle{color:var(--muted);font-size:13px;max-width:96vw;text-align:center}
+#player .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.empty{padding:60px 0;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <form id="gateForm" autocomplete="off">
+    <h1>🔒 請輸入通關密碼</h1>
+    <input id="gatePw" type="password" placeholder="通關密碼" autofocus>
+    <button class="btn primary" style="width:100%">進入</button>
+    <div class="err" id="gateErr"></div>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <div id="prog" class="hidden" role="status" aria-live="polite">
+      <div class="in">
+        <div class="row1">
+          <span class="txt" id="progTxt">更新中…</span>
+          <span class="pct" id="progPct"></span>
+          <a id="progLink" href="javascript:void 0">紀錄</a>
+          <button class="btn primary hidden" id="progReload" style="padding:3px 10px;font-size:12px">載入新資料</button>
+          <button class="x" id="progClose" title="隱藏（更新會繼續在背景執行）">×</button>
+        </div>
+        <div class="track"><div class="fill" id="progFill"></div></div>
+        <div class="steps" id="progSteps"></div>
+      </div>
+    </div>
+    <div class="bar">
+      <a class="brand" href="#/" title="回首頁">LTX <span>影片檢索</span></a>
+      <form class="search" id="searchForm">
+        <input id="q" type="search" placeholder="搜尋番號、片名、演員、片商、標籤、資料夾…（空白分隔多個關鍵字，可用 演員:名字、標籤:名字）">
+        <select id="sort" title="排序">
+          <option value="imported">導入時間（新→舊）</option>
+          <option value="imported_asc">導入時間（舊→新）</option>
+          <option value="date">發行日期（新→舊）</option>
+          <option value="date_asc">發行日期（舊→新）</option>
+          <option value="code">番號 A→Z</option>
+        </select>
+        <button type="button" class="btn" id="favFilter" title="只看已收藏的影片">☆ 已收藏</button>
+        <button class="btn">搜尋</button>
+      </form>
+      <button class="btn primary" id="updateBtn" title="掃描 PikPak 新檔案並抓取番號資料">⟳ 更新來源</button>
+    </div>
+  </header>
+  <main id="view"></main>
+</div>
+
+<div id="updateModal" class="modal hidden">
+  <div class="box">
+    <h3>更新來源</h3>
+    <p>由伺服器執行：只掃描 PikPak 上有變動的資料夾，替新影片抓番號資料和封面。進度會顯示在頁面最上方，期間可以照常瀏覽，關掉網頁也會繼續跑。</p>
+    <div class="log" id="updLog">最近一次掃描：—</div>
+    <div class="row">
+      <button class="btn" id="logoutBtn">登出</button>
+      <button class="btn" id="closeModal">關閉</button>
+      <button class="btn primary" id="runUpdate">開始更新</button>
+    </div>
+  </div>
+</div>
+<div id="player" class="hidden">
+  <video id="pvideo" controls playsinline preload="metadata"></video>
+  <div class="ptitle" id="ptitle"></div>
+  <div class="row">
+    <a class="btn" id="pOpen" target="_blank" rel="noopener noreferrer">在 PikPak 開啟</a>
+    <a class="btn" id="pDown" target="_blank" rel="noopener noreferrer">下載</a>
+    <button class="btn primary" id="pClose">關閉</button>
+  </div>
+</div>
+<div id="lightbox" class="hidden"><img alt=""></div>
+<div id="toast" class="hidden"></div>
+
+<script>
+(() => {
+'use strict';
+// ---------- config ----------
+const PAGE_SIZE = 50;
+
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch { return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch {} },
+  del(k){ try { localStorage.removeItem(k); } catch {} },
+};
+// Cryptographically random integer in [0, n)
+function rand(n){ const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
+function shuffle(arr){ for (let i = arr.length - 1; i > 0; i--) { const j = rand(i + 1); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; }
+const fmtSize = b => b ? (b >= 1<<30 ? (b/(1<<30)).toFixed(1)+' GB' : (b/(1<<20)).toFixed(0)+' MB') : '';
+const fmtDur = s => { s = +s||0; if(!s) return ''; const h = Math.floor(s/3600), m = Math.floor(s%3600/60); return h ? `${h} 小時 ${m} 分` : `${m} 分`; };
+const fmtTime = t => t ? t.replace('T',' ').replace(/\+\d\d:\d\d$/,'').slice(0,16) : '';
+
+// ---------- server API ----------
+async function api(path, opts = {}){
+  const r = await fetch('api/' + path, { credentials: 'same-origin', cache: 'no-store', ...opts,
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+  if (r.status === 401 && path !== 'login') { showGate(); throw new Error('請先登入'); }
+  let body = null; try { body = await r.json(); } catch {}
+  if (!r.ok && r.status !== 410) throw new Error((body && body.detail) || ('HTTP ' + r.status));
+  return { status: r.status, body };
+}
+
+// ---------- gate ----------
+function showGate(){
+  $('#gate').classList.remove('hidden'); $('#app').classList.add('hidden');
+  setTimeout(() => $('#gatePw').focus(), 0);
+}
+async function initGate(){
+  $('#gateForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    $('#gateErr').textContent = '';
+    try {
+      await api('login', { method: 'POST', body: JSON.stringify({ password: $('#gatePw').value }) });
+      $('#gatePw').value = ''; start();
+    } catch (err) { $('#gateErr').textContent = err.message; $('#gatePw').select(); }
+  });
+  try {
+    const r = await fetch('api/me', { credentials: 'same-origin', cache: 'no-store' });
+    if (r.ok) return start();
+  } catch {}
+  showGate();
+}
+
+// ---------- data ----------
+let VIDEOS = [], BYID = new Map(), STATE = {};
+async function loadData(){
+  const [v, s] = await Promise.all([
+    api('videos').then(r => r.body || []).catch(() => []),
+    api('state').then(r => r.body || {}).catch(() => ({})),
+  ]);
+  STATE = s || {};
+  VIDEOS = v.map(x => {
+    const m = x.meta || {};
+    x._hay = [x.code, x.name, x.path, m.title, m.title_orig, m.maker, m.publisher, m.series, m.director, m.date, m.desc,
+      ...(m.actors||[]).map(a => a.name), ...(m.tags||[]).map(t => t.name)].join(' \u0001 ').toLowerCase();
+    return x;
+  });
+  BYID = new Map(VIDEOS.map(x => [x.id, x]));
+}
+
+// ---------- routing ----------
+function parseHash(){
+  const h = location.hash.replace(/^#/, '') || '/';
+  const [path, qs] = h.split('?');
+  return { path, params: new URLSearchParams(qs || '') };
+}
+function go(path, params){
+  const qs = params && params.toString();
+  location.hash = '#' + path + (qs ? '?' + qs : '');
+}
+function render(){
+  const { path, params } = parseHash();
+  const m = path.match(/^\/v\/(.+)$/);
+  if (m) return renderDetail(decodeURIComponent(m[1]));
+  renderList(params);
+}
+
+// ---------- list ----------
+// Field filters used by in-site links, e.g. 演員:本庄鈴  標籤:中出  片商:"S1 NO.1 STYLE"
+const FIELDS = {
+  '演員': v => (v.meta?.actors || []).map(a => a.name),
+  '標籤': v => (v.meta?.tags || []).map(t => t.name),
+  '片商': v => [v.meta?.maker],
+  '發行商': v => [v.meta?.publisher],
+  '系列': v => [v.meta?.series],
+};
+function parseQuery(q){
+  return (q.match(/[^\s:"]+:"[^"]*"|"[^"]*"|\S+/g) || []).map(tok => {
+    const m = tok.match(/^([^\s:"]+):"?(.*?)"?$/);
+    if (m && FIELDS[m[1]] && m[2]) return { field: m[1], value: m[2].toLowerCase() };
+    return { value: tok.replace(/^"|"$/g, '').toLowerCase() };
+  }).filter(t => t.value);
+}
+function matches(v, t){
+  if (!t.field && t.value === '已收藏') return !!FAVS[v.id];
+  if (!t.field) return v._hay.includes(t.value);
+  return FIELDS[t.field](v).some(x => x && x.toLowerCase() === t.value);
+}
+// In-site search link for a field value (quoted when it contains spaces).
+function qlink(field, name){
+  const val = /\s/.test(name) ? `"${name}"` : name;
+  return '#/?q=' + encodeURIComponent(`${field}:${val}`);
+}
+function search(q, sort, favOnly){
+  const terms = parseQuery(q);
+  let list = terms.length ? VIDEOS.filter(v => terms.every(t => matches(v, t))) : VIDEOS.slice();
+  if (favOnly) list = list.filter(v => FAVS[v.id]);
+  const d = v => (v.meta && v.meta.date) || '';
+  const cmp = {
+    imported: (a,b) => (b.imported_at||'').localeCompare(a.imported_at||'') || (b.pikpak_time||'').localeCompare(a.pikpak_time||''),
+    imported_asc: (a,b) => (a.imported_at||'').localeCompare(b.imported_at||'') || (a.pikpak_time||'').localeCompare(b.pikpak_time||''),
+    date: (a,b) => d(b).localeCompare(d(a)),
+    date_asc: (a,b) => (d(a)||'9').localeCompare(d(b)||'9'),
+    code: (a,b) => (a.code||'~').localeCompare(b.code||'~', undefined, {numeric:true}),
+  }[sort] || (() => 0);
+  return list.sort(cmp);
+}
+
+function cardHTML(v){
+  const m = v.meta || {};
+  const img = m.cover || v.thumb;
+  const title = m.title || v.name.replace(/\.[^.]+$/, '');
+  const actors = (m.actors || []).map(a => `<a href="${qlink('演員', a.name)}" title="搜尋 ${esc(a.name)} 的影片">${esc(a.name)}</a>`).join('');
+  return `<div class="card">
+    <a class="thumb" href="#/v/${encodeURIComponent(v.id)}">
+      ${img ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(img)}" alt="" class="${m.cover ? '' : 'shot'}" onerror="${v.thumb && m.cover ? `this.onerror=()=>this.remove();this.className='shot';this.src='${esc(v.thumb)}'` : 'this.remove()'}">` : ''}
+      <div class="ph" style="z-index:-1">${esc(v.code || 'NO CODE')}</div>
+      ${v.code ? `<span class="code">${esc(v.code)}</span>` : ''}
+      ${FAVS[v.id] ? '<span class="fav" title="已收藏">★</span>' : ''}
+    </a>
+    <div class="info">
+      <a class="title" href="#/v/${encodeURIComponent(v.id)}" title="${esc(title)}">${esc(title)}</a>
+      <div class="meta">${m.date ? '📅 ' + esc(m.date) : (v.meta_status === 'ok' ? '' : '<span class="badge none">尚無番號資料</span>')}</div>
+      ${actors ? `<div class="actors">${actors}</div>` : ''}
+    </div>
+  </div>`;
+}
+
+function renderList(params){
+  const q = params.get('q') || '';
+  const sort = params.get('s') || 'imported';
+  const favOnly = params.get('f') === 'fav';
+  const list = search(q, sort, favOnly);
+  $('#favFilter').classList.toggle('on', favOnly);
+  $('#favFilter').textContent = (favOnly ? '★' : '☆') + ` 已收藏（${Object.keys(FAVS).length}）`;
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  const page = Math.min(Math.max(1, +params.get('p') || 1), pages);
+  $('#q').value = q; $('#sort').value = sort;
+  const slice = list.slice((page-1)*PAGE_SIZE, page*PAGE_SIZE);
+  const withMeta = VIDEOS.filter(v => v.meta_status === 'ok').length;
+  $('#view').innerHTML = `
+    <div class="summary">
+      <div>${q || favOnly ? `${favOnly ? '★ 已收藏' : ''}${q && favOnly ? '中' : ''}${q ? `「${esc(q)}」` : ''}找到 <b>${list.length}</b> 部` : `共 <b>${VIDEOS.length}</b> 部影片（${withMeta} 部有番號資料）`}　第 ${page} / ${pages} 頁</div>
+      <div>最近更新：${esc(fmtTime(STATE.last_scan)) || '—'}</div>
+    </div>
+    ${slice.length ? `<div class="grid">${slice.map(cardHTML).join('')}</div>` : `<div class="empty">${favOnly && !Object.keys(FAVS).length ? '還沒有收藏的影片，到影片詳細頁按「☆ 收藏」' : VIDEOS.length ? '沒有符合的影片' : '資料庫是空的，請按右上角「更新來源」'}</div>`}
+    ${pagerHTML(page, pages)}`;
+  $('#view').querySelectorAll('.pager button[data-p]').forEach(b => b.onclick = () => {
+    const p = new URLSearchParams(params); p.set('p', b.dataset.p); go('/', p); window.scrollTo(0,0);
+  });
+}
+
+function pagerHTML(page, pages){
+  if (pages <= 1) return '';
+  const nums = new Set([1, pages, page-2, page-1, page, page+1, page+2].filter(n => n >= 1 && n <= pages));
+  const arr = [...nums].sort((a,b) => a-b);
+  let out = `<button data-p="${page-1}" ${page===1?'disabled':''}>‹ 上一頁</button>`;
+  let prev = 0;
+  for (const n of arr) {
+    if (n - prev > 1) out += `<button disabled>…</button>`;
+    out += `<button data-p="${n}" class="${n===page?'cur':''}">${n}</button>`;
+    prev = n;
+  }
+  out += `<button data-p="${page+1}" ${page===pages?'disabled':''}>下一頁 ›</button>`;
+  return `<div class="pager">${out}</div>`;
+}
+
+// ---------- detail ----------
+function recommend(v, n = 10){
+  const m = v.meta || {};
+  const actors = new Set((m.actors||[]).map(a => a.name));
+  const tags = new Set((m.tags||[]).map(t => t.name));
+  if (!actors.size && !tags.size) return [];
+  const scored = [];
+  for (const o of VIDEOS) {
+    if (o.id === v.id || (v.code && o.code === v.code)) continue;
+    const om = o.meta || {};
+    let s = 0;
+    for (const a of om.actors||[]) if (actors.has(a.name)) s += 5;
+    for (const t of om.tags||[]) if (tags.has(t.name)) s += 1;
+    if (s > 0) scored.push([o, s]);
+  }
+  // Weighted random sampling without replacement (Efraimidis–Spirakis) using crypto randomness,
+  // so stronger overlaps are favoured but every visit gives a different set.
+  const keyed = scored.map(([o, s]) => {
+    const u = (rand(0xFFFFFFFF) + 1) / 0x100000001;
+    return [o, Math.pow(u, 1 / s)];
+  });
+  keyed.sort((a,b) => b[1] - a[1]);
+  return keyed.slice(0, n).map(x => x[0]);
+}
+
+function renderDetail(id){
+  const v = BYID.get(id);
+  if (!v) { $('#view').innerHTML = `<div class="empty">找不到這部影片。<a href="#/">回首頁</a></div>`; return; }
+  const m = v.meta || {};
+  const title = m.title || v.name.replace(/\.[^.]+$/, '');
+  const img = m.cover || v.thumb;
+  const link = (u, t) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>` : esc(t);
+  const chips = (field, arr, cls='') => (arr||[]).length ? `<div class="chips">${arr.map(x => `<a class="chip ${cls}" href="${qlink(field, x.name)}" title="搜尋「${esc(x.name)}」">${esc(x.name)}</a>`).join('')}</div>` : '';
+  const flink = (field, val) => val ? `<a href="${qlink(field, val)}" title="搜尋「${esc(val)}」">${esc(val)}</a>` : '';
+  const rows = [
+    ['番號', v.code ? `<b>${esc(v.code)}</b>` : '<span class="badge none">無法解析</span>'],
+    ['片名', esc(m.title)],
+    ['原標題', esc(m.title_orig)],
+    ['演員', chips('演員', m.actors, 'actor')],
+    ['片商', flink('片商', m.maker)],
+    ['發行商', flink('發行商', m.publisher)],
+    ['系列', flink('系列', m.series)],
+    ['導演', esc(m.director)],
+    ['發行日期', esc(m.date)],
+    ['時長', m.runtime ? `${m.runtime} 分鐘` : esc(fmtDur(v.duration))],
+    ['評分', esc(m.rating)],
+    ['標籤', chips('標籤', m.tags)],
+    ['描述', esc(m.desc)],
+    ['檔名', esc(v.name)],
+    ['資料夾', esc(v.path)],
+    ['檔案大小', esc(fmtSize(v.size))],
+    ['影片長度', esc(fmtDur(v.duration))],
+    ['導入時間', esc(fmtTime(v.imported_at))],
+    ['PikPak 上傳', esc(fmtTime(v.pikpak_time))],
+    ['資料來源', v.meta_status === 'ok' ? link(m.source_url, m.source) : `<span class="badge none">${v.meta_status === 'notfound' ? '查無番號資料' : '尚未查詢'}</span>`],
+  ].filter(r => r[1]);
+  const recs = recommend(v);
+  const fav = FAVS[v.id];
+  const busy = FAV_BUSY[v.id];
+  $('#view').innerHTML = `
+    <a class="back" onclick="history.length>1?history.back():location.hash='#/'">← 返回</a>
+    <div class="detail">
+      <div>
+        <a class="cover" id="coverLink" href="${esc(fav ? 'https://mypikpak.com/drive/all/' + fav.my_folder : v.folder_url)}" target="_blank" rel="noopener noreferrer" title="${fav ? '直接播放' : '在 PikPak 開啟'}">
+          ${img ? `<img referrerpolicy="no-referrer" src="${esc(img)}" alt="${esc(title)}">` : `<div class="ph">${esc(v.code || 'NO IMAGE')}</div>`}
+          <span class="play">${fav ? '▶ 播放' : '▶ 在 PikPak 開啟'}</span>
+        </a>
+        <div class="hint">${fav
+          ? `已收藏在你 PikPak 的「LTX收藏」資料夾，點圖片直接在這裡播放。`
+          : `PikPak 分享頁無法直接連到單一檔案，會開啟影片所在的資料夾「${esc(v.path)}」。
+          <a href="javascript:void 0" id="copyName">複製檔名</a> 後可在該頁搜尋。`}</div>
+        ${(m.samples||[]).length ? `<div class="samples">${m.samples.map(s => `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(s)}" alt="" onerror="this.remove()">`).join('')}</div>` : ''}
+      </div>
+      <div>
+        <div class="favrow">
+          <button class="btn favbtn ${fav ? 'saved' : ''}" id="favBtn" ${busy ? 'disabled' : ''}>${busy ? '處理中…' : fav ? '★ 已收藏（點擊取消）' : '☆ 收藏到我的 PikPak'}</button>
+          ${fav ? `<span class="favnote">收藏於 ${esc(fmtTime(fav.at))}</span>` : ''}
+        </div>
+        <h2 class="dtitle">${esc(title)}</h2>
+        ${m.title_orig && m.title_orig !== title ? `<div class="orig">${esc(m.title_orig)}</div>` : '<div class="orig"></div>'}
+        <table class="kv">${rows.map(([k, val]) => `<tr><th>${k}</th><td>${val}</td></tr>`).join('')}</table>
+      </div>
+    </div>
+    <section class="rec">
+      <h3>相關推薦 <button class="btn" id="reroll" style="padding:3px 10px;font-size:12px">⟳ 換一批</button></h3>
+      ${recs.length ? `<div class="grid">${recs.map(cardHTML).join('')}</div>` : '<div class="empty">沒有演員或標籤重疊的影片</div>'}
+    </section>`;
+  window.scrollTo(0, 0);
+  if ($('#copyName')) $('#copyName').onclick = () => navigator.clipboard?.writeText(v.name).then(() => { $('#copyName').textContent = '已複製 ✓'; });
+  $('#favBtn').onclick = () => fav ? unfavorite(v) : favorite(v);
+  if (fav) $('#coverLink').onclick = e => { e.preventDefault(); playFavorite(v); };
+  $('#reroll').onclick = () => renderDetail(id);
+  $('#view').querySelectorAll('.samples img').forEach(im => im.onclick = () => {
+    $('#lightbox img').src = im.src; $('#lightbox').classList.remove('hidden');
+  });
+}
+
+// ---------- favorites (saved to my PikPak by the server) ----------
+let FAVS = {};
+const FAV_BUSY = {};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function toast(html, ms = 6000){
+  const t = $('#toast'); t.innerHTML = html; t.classList.remove('hidden');
+  clearTimeout(toast._t); if (ms) toast._t = setTimeout(() => t.classList.add('hidden'), ms);
+}
+async function loadFavs(){
+  try { FAVS = (await api('favorites')).body || {}; } catch { FAVS = {}; }
+}
+const favPath = v => 'favorites/' + encodeURIComponent(v.id);
+async function favorite(v){
+  FAV_BUSY[v.id] = true; render();
+  toast(`正在把 ${esc(v.code || '影片')} 保存到你的 PikPak…`, 0);
+  try {
+    const { body } = await api(favPath(v), { method: 'POST' });
+    FAVS[v.id] = body.fav;
+    toast(`★ 已收藏 ${esc(v.code)}，影片已保存到你 PikPak 的「LTX收藏」。`);
+  } catch (e) { toast('❌ 收藏失敗：' + esc(e.message), 12000); }
+  delete FAV_BUSY[v.id]; render();
+}
+async function unfavorite(v){
+  if (!FAVS[v.id]) return;
+  if (!confirm(`取消收藏 ${v.code || ''}？\n影片會從你 PikPak 的「LTX收藏」移到回收站。`)) return;
+  FAV_BUSY[v.id] = true; render();
+  try {
+    const { body } = await api(favPath(v), { method: 'DELETE' });
+    delete FAVS[v.id];
+    toast(body.trashed ? `已取消收藏 ${esc(v.code)}，影片已移到 PikPak 回收站。` : '已取消收藏（PikPak 裡本來就沒有這部了）。');
+  } catch (e) { toast('❌ 取消收藏失敗：' + esc(e.message), 12000); }
+  delete FAV_BUSY[v.id]; render();
+}
+// Play the saved copy right here; if it was deleted in PikPak, fix the list and open the source instead.
+async function playFavorite(v){
+  toast('正在取得播放連結…', 0);
+  try {
+    const { status, body } = await api('play/' + encodeURIComponent(v.id));
+    if (status === 410) {
+      delete FAVS[v.id]; render();
+      toast(`你的 PikPak 已經沒有 ${esc(v.code)}，已自動取消收藏，改開來源資料夾。`, 10000);
+      window.open(v.folder_url, '_blank', 'noopener');
+      return;
+    }
+    $('#toast').classList.add('hidden');
+    if (!body.stream && !body.download) { window.open(body.folder_url, '_blank', 'noopener'); return; }
+    const vid = $('#pvideo');
+    vid.src = body.stream || body.download;
+    $('#ptitle').textContent = body.name || '';
+    $('#pOpen').href = body.folder_url;
+    $('#pDown').href = body.download || body.stream;
+    $('#player').classList.remove('hidden');
+    vid.play().catch(() => {});
+    vid.onerror = () => toast('這個格式瀏覽器可能無法直接播放，可以按「在 PikPak 開啟」或「下載」。', 10000);
+  } catch (e) { toast('❌ ' + esc(e.message), 10000); }
+}
+function closePlayer(){
+  const vid = $('#pvideo'); vid.pause(); vid.removeAttribute('src'); vid.load();
+  $('#player').classList.add('hidden');
+}
+
+// ---------- update (runs on the server) ----------
+function log(t){ $('#updLog').textContent = t; }
+async function openModal(){
+  log('最近一次掃描：' + (fmtTime(STATE.last_scan) || '—') + (STATE.last_scan_added != null ? `（新增 ${STATE.last_scan_added} 部）` : ''));
+  $('#updateModal').classList.remove('hidden');
+  if (polling) log('更新正在執行中，進度顯示在頁面最上方。');
+}
+async function runUpdate(){
+  if (polling) { log('更新已在執行中，進度顯示在頁面最上方。'); return; }
+  $('#runUpdate').disabled = true;
+  try {
+    await api('update', { method: 'POST' });
+    $('#updateModal').classList.add('hidden');
+    progHidden = false;
+    poll();
+  } catch (e) { log('啟動失敗：' + e.message); }
+  $('#runUpdate').disabled = false;
+}
+async function resumeRunning(){
+  try { const { body } = await api('update'); if (body.running) poll(); } catch {}
+}
+
+// ---------- top progress bar ----------
+let progHidden = false;
+function showProg(state, text, pct, steps){
+  const el = $('#prog');
+  el.classList.toggle('hidden', progHidden && state === 'running');
+  el.classList.remove('running', 'done', 'fail'); el.classList.add(state);
+  $('#progTxt').innerHTML = text;
+  $('#progPct').textContent = pct != null ? Math.round(pct) + '%' : '';
+  $('#progFill').style.width = Math.max(2, Math.min(100, pct || 0)) + '%';
+  $('#progSteps').innerHTML = steps || '';
+  $('#progReload').classList.toggle('hidden', state !== 'done');
+}
+let polling = false, lastLog = [];
+function stepsHTML(j){
+  const idx = j.stages.findIndex(s => s.key === j.stage);
+  return j.stages.map((s, i) => {
+    const cls = i < idx || j.ok ? 'ok' : i === idx ? (j.running ? 'cur' : j.ok === false ? 'bad' : '') : '';
+    const mark = cls === 'ok' ? '✓' : cls === 'cur' ? '▶' : cls === 'bad' ? '✗' : '·';
+    return `<span class="${cls}">${mark} ${esc(s.name)}</span>`;
+  }).join('<span>›</span>');
+}
+async function poll(){
+  if (polling) return; polling = true;
+  try {
+    while (true) {
+      const { body: j } = await api('update');
+      lastLog = j.log || [];
+      const mins = j.started_at ? Math.floor((Date.now() - Date.parse(j.started_at)) / 60000) : 0;
+      const name = (j.stages.find(s => s.key === j.stage) || {}).name || '';
+      if (!j.running) {
+        if (j.ok) showProg('done', `✅ 更新完成（${mins} 分鐘）${j.added != null ? `，新增 <b>${j.added}</b> 部影片` : ''}。按「載入新資料」即可看到。`, 100, stepsHTML(j));
+        else if (j.ok === false) showProg('fail', `❌ 更新失敗：${esc(j.error || '')}（已抓到的資料不受影響）`, j.pct, stepsHTML(j));
+        break;
+      }
+      const cnt = j.stage_total ? `（${j.stage_done}/${j.stage_total}）` : '';
+      showProg('running', `⟳ 更新中：<b>${esc(name)}</b>${cnt} · 已過 ${mins} 分鐘${j.stage === 'meta' ? ' · 新影片越多越久' : ''}`, j.pct, stepsHTML(j));
+      await sleep(3000);
+    }
+  } catch (e) {
+    showProg('fail', '查詢更新狀態失敗：' + esc(e.message), null);
+  }
+  polling = false;
+}
+
+// ---------- boot ----------
+async function start(){
+  $('#gate').classList.add('hidden');
+  $('#app').classList.remove('hidden');
+  if (start.done) { await Promise.all([loadData(), loadFavs()]); render(); return; }
+  start.done = true;
+  $('#view').innerHTML = '<div class="empty">載入中…</div>';
+  await Promise.all([loadData(), loadFavs()]);
+  const listParams = (favOnly) => {
+    const p = new URLSearchParams();
+    const q = $('#q').value.trim(); if (q) p.set('q', q);
+    if ($('#sort').value !== 'imported') p.set('s', $('#sort').value);
+    if (favOnly) p.set('f', 'fav');
+    return p;
+  };
+  $('#searchForm').addEventListener('submit', e => {
+    e.preventDefault();
+    go('/', listParams(parseHash().params.get('f') === 'fav'));
+  });
+  $('#favFilter').onclick = () => {
+    const on = parseHash().path === '/' && parseHash().params.get('f') === 'fav';
+    go('/', listParams(!on));
+  };
+  $('#sort').addEventListener('change', () => $('#searchForm').requestSubmit());
+  $('#updateBtn').onclick = openModal;
+  $('#closeModal').onclick = () => $('#updateModal').classList.add('hidden');
+  $('#runUpdate').onclick = runUpdate;
+  $('#logoutBtn').onclick = async () => { try { await api('logout', { method: 'POST' }); } catch {} location.reload(); };
+  $('#progLink').onclick = () => toast('<pre style="margin:0;white-space:pre-wrap;font-size:12px">' + esc(lastLog.join('\n') || '（沒有紀錄）') + '</pre>', 15000);
+  $('#pClose').onclick = closePlayer;
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#player').classList.contains('hidden')) closePlayer(); });
+  $('#lightbox').onclick = () => $('#lightbox').classList.add('hidden');
+  $('#progClose').onclick = () => { progHidden = true; $('#prog').classList.add('hidden'); };
+  $('#progReload').onclick = async () => {
+    $('#progReload').disabled = true;
+    await loadData(); render();
+    $('#prog').classList.add('hidden'); $('#progReload').disabled = false;
+  };
+  window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+  render();
+  resumeRunning();
+}
+initGate();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+# LTX 影片檢索
+
+PikPak 分享「LTX大合集_yg归档」的影片索引站，以 Docker 容器部署。
+
+- 通關密碼：`.env` 的 `SITE_PASSWORD`，由伺服器驗證，登入後 30 天有效
+- 資料庫：`data/videos.json`（每部影片一筆）、`data/state.json`（各資料夾的掃描狀態）、`data/favorites.json`（收藏）
+
+## 架構
+
+| 檔案 | 作用 |
+| --- | --- |
+| `index.html` | 整個網站：登入、搜尋、每列 5 張縮圖、每頁 50 部、詳細頁、隨機推薦、收藏、站內播放、「更新來源」 |
+| `server/app.py` | FastAPI：登入、資料、收藏、播放連結、更新工作與進度 |
+| `server/pikpak.py` | 用你的 PikPak 帳號操作：讀來源分享、保存到「LTX收藏」、移到回收站、取得播放連結 |
+| `server/scan.py` | 增量掃描來源分享，**只重掃檔案數或修改時間有變的資料夾** |
+| `scripts/fetch_meta.py` | 用番號查 javbus（主要）/ javdb（備援），存片名、封面 URL、演員、片商、日期、時長、標籤 |
+| `Dockerfile`、`docker-compose.yml` | 容器設定 |
+
+### videos.json 欄位
+
+`id`（PikPak 檔案 ID）、`name`（原始檔名）、`path`（資料夾路徑）、`folder_url`（PikPak 資料夾連結）、`code`（番號）、`size`、`duration`（秒）、`thumb`（PikPak 截圖）、`pikpak_time`、`imported_at`（第一次被掃到的時間）、`meta_status`（`ok` / `notfound` / 空白=尚未查）、`meta_at`、`meta`：
+
+`title`、`title_orig`、`cover`、`date`、`runtime`（分鐘）、`director`、`maker`、`maker_url`、`publisher`、`series`、`rating`、`tags[{name,url}]`、`actors[{name,url}]`、`samples[]`、`desc`、`source`、`source_url`
+
+## 部署（Docker）
+
+網站與後端 API 跑在同一個容器（FastAPI），PikPak 操作都由伺服器用你的帳號執行。
+
+1. 下載專案到要部署的主機。
+2. 複製 `.env.example` 成 `.env`，填入 `SITE_PASSWORD`（網站通關密碼）、`PIKPAK_USERNAME`、`PIKPAK_PASSWORD`。`.env` 不會進 git。
+3. 建立資料夾 `appdata` 後執行 `docker compose up -d --build`，對外埠見 `docker-compose.yml`。需要 HTTPS 或網域時，用反向代理接到這個埠。
+4. 資料放在 `./appdata`（影片資料庫、收藏清單、PikPak 登入狀態），第一次啟動會從映像內建的資料庫複製。更新程式時重新下載原始碼再 `docker compose up -d --build`，`appdata` 和 `.env` 不受影響。
+
+### 功能
+- **收藏**：詳細頁按「☆ 收藏到我的 PikPak」，伺服器把影片從來源分享保存到你 PikPak 的「LTX收藏」。
+- **播放**：已收藏的影片點大圖，直接在網站內播放（瀏覽器不支援的格式可改按「在 PikPak 開啟」或「下載」）。
+- **取消收藏**：移到 PikPak 回收站（可救回）。只會動「LTX收藏」資料夾裡的檔案。在 PikPak 自己刪掉的話，下次播放時自動取消收藏。
+- **更新來源**：在伺服器上執行（掃描有變動的資料夾 → 抓番號資料 → 補封面），關掉網頁也會繼續跑，進度顯示在頁面最上方。
+
+## 本機執行
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r server/requirements.txt
+cp .env.example .env   # 填好後
+cd server && set -a && . ../.env && set +a && ../.venv/bin/uvicorn app:app --port 8000
+```
+
+## 已知限制
+
+- 沒收藏的影片點大圖會開啟 PikPak 分享裡影片所在的資料夾（分享頁無法直接連到單一檔案），詳細頁有「複製檔名」可在該頁搜尋；收藏後才能站內播放。
+- whos.tv、javdb 有 Cloudflare 機器人防護，不能程式化大量查詢；目前以 javbus 為主，片名多為日文原題，標籤、類別為中文。
+- 查不到資料的影片 `meta_status` 為 `notfound`，欄位留空。

@@ -1,0 +1,11 @@
+.claude/
+__pycache__/
+*.pyc
+.venv/
+_site/
+data/*.tmp
+.env
+data/pikpak_session.json
+data/.session_secret
+appdata/*
+!appdata/.gitkeep

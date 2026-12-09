@@ -1,0 +1,9 @@
+.git
+.github
+.claude
+.env
+data/pikpak_session.json
+data/.session_secret
+**/__pycache__
+_site
+*.user.js

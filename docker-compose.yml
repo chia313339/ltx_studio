@@ -1,0 +1,11 @@
+services:
+  ltx:
+    build: .
+    image: ltx-studio:latest
+    container_name: ltx-studio
+    restart: unless-stopped
+    ports:
+      - "8022:8000"
+    env_file: .env
+    volumes:
+      - ./appdata:/app/data
