@@ -187,6 +187,17 @@ class PikPak:
         await self.post("/files:batchTrash", {"ids": [my_id]})
         return True
 
+    @staticmethod
+    def _links(d, fallback_name=""):
+        medias = [m for m in d.get("medias") or [] if (m.get("link") or {}).get("url")]
+        medias.sort(key=lambda m: (not m.get("is_origin"), not m.get("is_default")))
+        return {
+            "name": d.get("name") or fallback_name,
+            "mime": d.get("mime_type") or "",
+            "stream": medias[0]["link"]["url"] if medias else "",
+            "download": d.get("web_content_link") or "",
+        }
+
     async def play_info(self, my_id):
         """Streaming links for a saved copy, or None if it is gone."""
         f = await self.find_saved(my_id)
@@ -198,12 +209,28 @@ class PikPak:
                 d = await c.get_download_url(my_id)
             except PikpakException as e:
                 raise PikPakError(str(e))
-        medias = [m for m in d.get("medias") or [] if (m.get("link") or {}).get("url")]
-        medias.sort(key=lambda m: (not m.get("is_origin"), not m.get("is_default")))
-        return {
-            "name": d.get("name") or f.get("name"),
-            "mime": d.get("mime_type") or "",
-            "stream": medias[0]["link"]["url"] if medias else "",
-            "download": d.get("web_content_link") or "",
-            "folder_url": f"https://mypikpak.com/drive/all/{f.get('parent_id', '')}",
-        }
+        info = self._links(d, f.get("name"))
+        info["folder_url"] = f"https://mypikpak.com/drive/all/{f.get('parent_id', '')}"
+        return info
+
+    async def share_play_info(self, file_id):
+        """Streaming links for a file straight from the source share (what its web page plays)."""
+        if self.pass_code_token is None:
+            await self.share_root()
+        c = await self._client()
+        async with self.call_lock:
+            try:
+                r = await c.captcha_init(action="GET:/drive/v1/share/file_info")
+                c.captcha_token = r.get("captcha_token")
+                d = await c._request_get(API + "/share/file_info", params={
+                    "share_id": self.share_id, "file_id": file_id,
+                    "pass_code_token": self.pass_code_token})
+            except PikpakException as e:
+                raise PikPakError(str(e))
+            finally:
+                c.captcha_token = None
+        info = self._links(d.get("file") or d)
+        if not info["stream"] and not info["download"]:
+            # Shape only, never the links themselves.
+            print(f"share/file_info gave no link; keys={sorted(d)} file_keys={sorted(d.get('file') or {})}", flush=True)
+        return info

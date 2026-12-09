@@ -200,7 +200,12 @@ async def remove_favorite(vid: str):
 async def play(vid: str):
     cur = load_json(FAV_PATH, {}).get(vid)
     if not cur:
-        raise HTTPException(404, "這部影片沒有收藏")
+        # Not saved: play the file straight from the source share.
+        v = _video(vid)
+        info = await pk.share_play_info(v["id"])
+        info["folder_url"] = v.get("folder_url", "")
+        info["from_share"] = True
+        return info
     info = await pk.play_info(cur["my_id"])
     if info is None:
         # Deleted in PikPak directly: fix the list.

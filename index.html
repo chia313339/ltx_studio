@@ -473,13 +473,13 @@ function renderDetail(id){
     <a class="back" onclick="history.length>1?history.back():location.hash='#/'">← 返回</a>
     <div class="detail">
       <div>
-        <a class="cover" id="coverLink" href="${esc(fav ? 'https://mypikpak.com/drive/all/' + fav.my_folder : v.folder_url)}" target="_blank" rel="noopener noreferrer" title="${fav ? '直接播放' : '在 PikPak 開啟'}">
+        <a class="cover" id="coverLink" href="${esc(fav ? 'https://mypikpak.com/drive/all/' + fav.my_folder : v.folder_url)}" target="_blank" rel="noopener noreferrer" title="直接播放">
           ${img ? `<img referrerpolicy="no-referrer" src="${esc(img)}" alt="${esc(title)}">` : `<div class="ph">${esc(v.code || 'NO IMAGE')}</div>`}
-          <span class="play">${fav ? '▶ 播放' : '▶ 在 PikPak 開啟'}</span>
+          <span class="play">▶ 播放</span>
         </a>
         <div class="hint">${fav
           ? `已收藏在你 PikPak 的「LTX收藏」資料夾，點圖片直接在這裡播放。`
-          : `PikPak 分享頁無法直接連到單一檔案，會開啟影片所在的資料夾「${esc(v.path)}」。
+          : `點圖片直接播放來源分享裡的檔案。也可以<a href="${esc(v.folder_url)}" target="_blank" rel="noopener noreferrer">開啟所在的 PikPak 資料夾</a>，
           <a href="javascript:void 0" id="copyName">複製檔名</a> 後可在該頁搜尋。`}</div>
         ${(m.samples||[]).length ? `<div class="samples">${m.samples.map(s => `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(s)}" alt="" onerror="this.remove()">`).join('')}</div>` : ''}
       </div>
@@ -500,7 +500,7 @@ function renderDetail(id){
   window.scrollTo(0, 0);
   if ($('#copyName')) $('#copyName').onclick = () => navigator.clipboard?.writeText(v.name).then(() => { $('#copyName').textContent = '已複製 ✓'; });
   $('#favBtn').onclick = () => fav ? unfavorite(v) : favorite(v);
-  if (fav) $('#coverLink').onclick = e => { e.preventDefault(); playFavorite(v); };
+  $('#coverLink').onclick = e => { e.preventDefault(); playVideo(v); };
   $('#reroll').onclick = () => renderDetail(id);
   $('#view').querySelectorAll('.samples img').forEach(im => im.onclick = () => {
     // Broken previews remove themselves, so collect what is still on the page.
@@ -590,18 +590,21 @@ async function unfavorite(v){
   delete FAV_BUSY[v.id]; render();
 }
 // Play the saved copy right here; if it was deleted in PikPak, fix the list and open the source instead.
-async function playFavorite(v){
+async function playVideo(v){
   toast('正在取得播放連結…', 0);
   try {
     const { status, body } = await api('play/' + encodeURIComponent(v.id));
     if (status === 410) {
       delete FAVS[v.id]; render();
-      toast(`你的 PikPak 已經沒有 ${esc(v.code)}，已自動取消收藏，改開來源資料夾。`, 10000);
-      window.open(v.folder_url, '_blank', 'noopener');
+      toast(`你的 PikPak 已經沒有 ${esc(v.code)}，已自動取消收藏。再點一次封面會改播來源分享的檔案。`, 10000);
+      return;
+    }
+    if (!body.stream && !body.download) {
+      // Opening a window after an await would be blocked as a pop-up: offer a link instead.
+      toast(`PikPak 沒有給這部影片的播放連結。<a href="${esc(body.folder_url || v.folder_url)}" target="_blank" rel="noopener noreferrer">開啟所在的 PikPak 資料夾</a>`, 15000);
       return;
     }
     $('#toast').classList.add('hidden');
-    if (!body.stream && !body.download) { window.open(body.folder_url, '_blank', 'noopener'); return; }
     const vid = $('#pvideo');
     vid.src = body.stream || body.download;
     $('#ptitle').textContent = body.name || '';
