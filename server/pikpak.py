@@ -229,8 +229,11 @@ class PikPak:
                 raise PikPakError(str(e))
             finally:
                 c.captcha_token = None
-        info = self._links(d.get("file") or d)
+        f = d.get("file_info") or d.get("file") or d
+        info = self._links(f)
         if not info["stream"] and not info["download"]:
             # Shape only, never the links themselves.
-            print(f"share/file_info gave no link; keys={sorted(d)} file_keys={sorted(d.get('file') or {})}", flush=True)
+            print(f"share/file_info gave no link; status={d.get('share_status')} keys={sorted(d)} "
+                  f"file_keys={sorted(f) if isinstance(f, dict) else type(f).__name__} "
+                  f"medias={len(f.get('medias') or []) if isinstance(f, dict) else '-'}", flush=True)
         return info
