@@ -46,6 +46,7 @@ main{max-width:1440px;margin:0 auto;padding:16px}
 .menu-toggle{display:none;font-size:18px;line-height:1;padding:7px 12px}
 .listbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
 .listbar select{min-width:0}
+.listbar select.on{border-color:var(--accent);color:var(--accent)}
 .summary{color:var(--muted);margin:4px 0 14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
 
 /* grid */
@@ -219,6 +220,14 @@ section.rec h3{font-size:16px;margin:0 0 12px;display:flex;align-items:center;ga
         <option value="date_asc">發行日期（舊→新）</option>
         <option value="code">番號 A→Z</option>
       </select>
+      <select id="srcFilter" title="資料源">
+        <option value="">全部資料源</option>
+        <option value="nas">NAS 全部</option>
+        <option value="nas-only">只在 NAS</option>
+        <option value="pikpak">pikpak 全部</option>
+        <option value="pikpak-only">只在 pikpak</option>
+        <option value="both">兩邊都有</option>
+      </select>
       <button type="button" class="btn" id="favFilter" title="只看已收藏的影片">☆ 已收藏</button>
     </div>
     <div id="view"></div>
@@ -363,6 +372,11 @@ const srcs = v => v.sources || ['pikpak'];
 const onNas = v => srcs(v).includes('nas');
 const onPikpak = v => srcs(v).includes('pikpak');
 const srcTags = v => srcs(v).map(s => `<a class="srctag ${s}" href="${qlink('資料源', SRC_NAME[s])}" title="只看「${SRC_NAME[s]}」的影片">${SRC_NAME[s]}</a>`).join('');
+const SRC_FILTER = {
+  'nas': v => onNas(v), 'nas-only': v => onNas(v) && !onPikpak(v),
+  'pikpak': v => onPikpak(v), 'pikpak-only': v => onPikpak(v) && !onNas(v),
+  'both': v => onNas(v) && onPikpak(v),
+};
 const FIELDS = {
   '資料源': v => srcs(v).map(s => SRC_NAME[s]),
   '演員': v => (v.meta?.actors || []).map(a => a.name),
@@ -428,7 +442,13 @@ function renderList(params){
   const q = params.get('q') || '';
   const sort = params.get('s') || 'imported';
   const favOnly = params.get('f') === 'fav';
-  const list = search(q, sort, favOnly);
+  const src = SRC_FILTER[params.get('src')] ? params.get('src') : '';
+  const list = src ? search(q, sort, favOnly).filter(SRC_FILTER[src]) : search(q, sort, favOnly);
+  $('#srcFilter').value = src;
+  $('#srcFilter').classList.toggle('on', !!src);
+  for (const o of $('#srcFilter').options) {
+    o.textContent = o.textContent.replace(/（\d+）$/, '') + (o.value ? `（${VIDEOS.filter(SRC_FILTER[o.value]).length}）` : '');
+  }
   $('#favFilter').classList.toggle('on', favOnly);
   $('#favFilter').textContent = (favOnly ? '★' : '☆') + ` 已收藏（${Object.keys(FAVS).length}）`;
   const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
@@ -438,7 +458,7 @@ function renderList(params){
   const withMeta = VIDEOS.filter(v => v.meta_status === 'ok').length;
   $('#view').innerHTML = `
     <div class="summary">
-      <div>${q || favOnly ? `${favOnly ? '★ 已收藏' : ''}${q && favOnly ? '中' : ''}${q ? `「${esc(q)}」` : ''}找到 <b>${list.length}</b> 部` : `共 <b>${VIDEOS.length}</b> 部影片（${withMeta} 部有番號資料）`}　第 ${page} / ${pages} 頁</div>
+      <div>${q || favOnly || src ? `${src ? `【${esc($('#srcFilter').selectedOptions[0].textContent.replace(/（\d+）$/, ''))}】` : ''}${favOnly ? '★ 已收藏' : ''}${q && favOnly ? '中' : ''}${q ? `「${esc(q)}」` : ''}找到 <b>${list.length}</b> 部` : `共 <b>${VIDEOS.length}</b> 部影片（${withMeta} 部有番號資料）`}　第 ${page} / ${pages} 頁</div>
       <div>PikPak 更新：${esc(fmtTime(STATE.last_scan)) || '—'}　NAS 更新：${esc(fmtTime(STATE.nas_last_scan)) || '—'}</div>
     </div>
     ${slice.length ? `<div class="grid">${slice.map(cardHTML).join('')}</div>` : `<div class="empty">${favOnly && !Object.keys(FAVS).length ? '還沒有收藏的影片，到影片詳細頁按「☆ 收藏」' : VIDEOS.length ? '沒有符合的影片' : '資料庫是空的，請按右上角「pikpak更新」或「NAS更新」'}</div>`}
@@ -792,6 +812,7 @@ async function start(){
     const q = $('#q').value.trim(); if (q) p.set('q', q);
     if ($('#sort').value !== 'imported') p.set('s', $('#sort').value);
     if (favOnly) p.set('f', 'fav');
+    if ($('#srcFilter').value) p.set('src', $('#srcFilter').value);
     return p;
   };
   $('#searchForm').addEventListener('submit', e => {
@@ -803,6 +824,7 @@ async function start(){
     go('/', listParams(!on));
   };
   $('#sort').addEventListener('change', () => $('#searchForm').requestSubmit());
+  $('#srcFilter').addEventListener('change', () => $('#searchForm').requestSubmit());
   $('#updateBtn').onclick = () => { closeMenu(); openModal('pikpak'); };
   $('#nasUpdateBtn').onclick = () => { closeMenu(); openModal('nas'); };
   const closeMenu = () => { $('#actions').classList.remove('open'); $('#menuBtn').setAttribute('aria-expanded', 'false'); };

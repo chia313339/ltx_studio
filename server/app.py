@@ -78,10 +78,14 @@ def auth(request: Request):
 
 
 # ---------- LAN or not ----------
-# A visitor is on the LAN when their address is private, or when it equals what the
-# site's own host name resolves to: at home, the browser and the server sit behind
-# the same router, so requests to the public name arrive from the home's public IP.
+# A visitor is on the LAN when their address is private, or when it is the home's own
+# public address: at home, the browser and the server sit behind the same router, so
+# requests to the public name arrive from the home's public IP (or, over IPv6, from the
+# same /64). The server learns that address by asking Cloudflare's trace endpoint what
+# it sees, since a proxied host name resolves to the proxy, not to the home.
 _DNS = {}
+_OWN = {"until": 0.0, "ips": set()}
+TRACE_URLS = ("https://1.1.1.1/cdn-cgi/trace", "https://[2606:4700:4700::1111]/cdn-cgi/trace")
 
 
 async def _host_ips(host):
@@ -97,6 +101,40 @@ async def _host_ips(host):
     return ips
 
 
+async def _own_public_ips():
+    if _OWN["until"] > time.time():
+        return _OWN["ips"]
+    import httpx
+
+    async def one(client, url):
+        try:
+            r = await client.get(url)
+            m = re.search(r"^ip=(\S+)$", r.text, re.M)
+            return {m.group(1)} if m else set()
+        except Exception:
+            return set()
+
+    async with httpx.AsyncClient(timeout=4) as client:
+        found = await asyncio.gather(*(one(client, u) for u in TRACE_URLS))
+    ips = set().union(*found)
+    _OWN.update(ips=ips, until=time.time() + (600 if ips else 60))
+    if ips:
+        print("own public address:", ", ".join(sorted(ips)), flush=True)
+    return ips
+
+
+def _same_site(a, b):
+    try:
+        x, y = ipaddress.ip_address(a), ipaddress.ip_address(b)
+    except ValueError:
+        return False
+    if x.version != y.version:
+        return False
+    if x.version == 6:
+        return ipaddress.ip_network(f"{x}/64", strict=False) == ipaddress.ip_network(f"{y}/64", strict=False)
+    return x == y
+
+
 async def lan_check(request: Request):
     ip = request.client.host if request.client else ""
     try:
@@ -105,6 +143,8 @@ async def lan_check(request: Request):
         return False, "unknown"
     if addr.is_private or addr.is_loopback or addr.is_link_local:
         return True, "private"
+    if any(_same_site(ip, own) for own in await _own_public_ips()):
+        return True, "home-public-ip"
     host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
     host = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
     try:
