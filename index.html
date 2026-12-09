@@ -130,7 +130,17 @@ section.rec h3{font-size:16px;margin:0 0 12px;display:flex;align-items:center;ga
 #prog .steps span.bad{color:#e46b5d}
 @keyframes stripes{from{background-position:0 0}to{background-position:16px 0}}
 #lightbox{position:fixed;inset:0;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;z-index:60;cursor:zoom-out}
-#lightbox img{max-width:94vw;max-height:92vh}
+#lightbox img{max-width:94vw;max-height:92vh;user-select:none;-webkit-user-drag:none;transition:opacity .15s}
+#lightbox{touch-action:pan-y pinch-zoom}
+#lightbox .lb-btn{position:absolute;border:0;background:rgba(255,255,255,.12);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:50%;transition:background .15s}
+#lightbox .lb-btn:hover{background:rgba(255,255,255,.26)}
+#lightbox .lb-nav{top:50%;transform:translateY(-50%);width:48px;height:48px;font-size:30px;line-height:1}
+#lightbox .lb-prev{left:16px}
+#lightbox .lb-next{right:16px}
+#lightbox .lb-close{top:14px;right:14px;width:40px;height:40px;font-size:24px}
+#lightbox .lb-count{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);color:#ddd;font-size:13px;background:rgba(0,0,0,.45);padding:3px 10px;border-radius:99px}
+#lightbox.single .lb-nav,#lightbox.single .lb-count{display:none}
+@media (max-width:600px){#lightbox .lb-nav{width:40px;height:40px;font-size:24px;background:rgba(0,0,0,.35)}#lightbox .lb-prev{left:6px}#lightbox .lb-next{right:6px}}
 #player{position:fixed;inset:0;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:65;padding:16px;gap:10px}
 #player video{max-width:96vw;max-height:80vh;background:#000;border-radius:8px}
 #player .ptitle{color:var(--muted);font-size:13px;max-width:96vw;text-align:center}
@@ -205,7 +215,13 @@ section.rec h3{font-size:16px;margin:0 0 12px;display:flex;align-items:center;ga
     <button class="btn primary" id="pClose">關閉</button>
   </div>
 </div>
-<div id="lightbox" class="hidden"><img alt=""></div>
+<div id="lightbox" class="hidden" role="dialog" aria-label="預覽圖">
+  <img alt="" referrerpolicy="no-referrer">
+  <button type="button" class="lb-btn lb-nav lb-prev" aria-label="上一張" title="上一張（←）">‹</button>
+  <button type="button" class="lb-btn lb-nav lb-next" aria-label="下一張" title="下一張（→）">›</button>
+  <button type="button" class="lb-btn lb-close" aria-label="關閉" title="關閉（Esc）">×</button>
+  <div class="lb-count"></div>
+</div>
 <div id="toast" class="hidden"></div>
 
 <script>
@@ -487,7 +503,56 @@ function renderDetail(id){
   if (fav) $('#coverLink').onclick = e => { e.preventDefault(); playFavorite(v); };
   $('#reroll').onclick = () => renderDetail(id);
   $('#view').querySelectorAll('.samples img').forEach(im => im.onclick = () => {
-    $('#lightbox img').src = im.src; $('#lightbox').classList.remove('hidden');
+    // Broken previews remove themselves, so collect what is still on the page.
+    const list = [...$('#view').querySelectorAll('.samples img')].map(x => x.src);
+    openLightbox(list, list.indexOf(im.src));
+  });
+}
+
+// ---------- preview lightbox: buttons, arrow keys and swipe; wraps around ----------
+const LB = { list: [], i: 0, x: 0, y: 0, swipedAt: 0 };
+function lbShow(i){
+  const n = LB.list.length;
+  LB.i = ((i % n) + n) % n;
+  $('#lightbox img').src = LB.list[LB.i];
+  $('#lightbox .lb-count').textContent = `${LB.i + 1} / ${n}`;
+  for (const d of [1, -1]) {  // preload neighbours
+    const im = new Image(); im.referrerPolicy = 'no-referrer'; im.src = LB.list[(LB.i + d + n) % n];
+  }
+}
+function openLightbox(list, i){
+  LB.list = list;
+  $('#lightbox').classList.toggle('single', list.length < 2);
+  lbShow(Math.max(0, i));
+  $('#lightbox').classList.remove('hidden');
+}
+const lbOpen = () => !$('#lightbox').classList.contains('hidden');
+const closeLightbox = () => $('#lightbox').classList.add('hidden');
+function initLightbox(){
+  const lb = $('#lightbox');
+  lb.onclick = () => { if (Date.now() - LB.swipedAt > 400) closeLightbox(); };
+  $('#lightbox .lb-prev').onclick = e => { e.stopPropagation(); lbShow(LB.i - 1); };
+  $('#lightbox .lb-next').onclick = e => { e.stopPropagation(); lbShow(LB.i + 1); };
+  $('#lightbox .lb-close').onclick = e => { e.stopPropagation(); closeLightbox(); };
+  lb.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) { LB.x = null; return; }
+    LB.x = e.touches[0].clientX; LB.y = e.touches[0].clientY;
+  }, { passive: true });
+  lb.addEventListener('touchend', e => {
+    if (LB.x == null || LB.list.length < 2) return;
+    const dx = e.changedTouches[0].clientX - LB.x, dy = e.changedTouches[0].clientY - LB.y;
+    LB.x = null;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+    LB.swipedAt = Date.now();
+    lbShow(LB.i + (dx < 0 ? 1 : -1));  // swipe left = next
+  });
+  document.addEventListener('keydown', e => {
+    if (!lbOpen()) return;
+    if (e.key === 'ArrowLeft') lbShow(LB.i - 1);
+    else if (e.key === 'ArrowRight') lbShow(LB.i + 1);
+    else if (e.key === 'Escape') closeLightbox();
+    else return;
+    e.preventDefault();
   });
 }
 
@@ -649,14 +714,14 @@ async function start(){
   $('#progLink').onclick = () => toast('<pre style="margin:0;white-space:pre-wrap;font-size:12px">' + esc(lastLog.join('\n') || '（沒有紀錄）') + '</pre>', 15000);
   $('#pClose').onclick = closePlayer;
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#player').classList.contains('hidden')) closePlayer(); });
-  $('#lightbox').onclick = () => $('#lightbox').classList.add('hidden');
+  initLightbox();
   $('#progClose').onclick = () => { progHidden = true; $('#prog').classList.add('hidden'); };
   $('#progReload').onclick = async () => {
     $('#progReload').disabled = true;
     await loadData(); render();
     $('#prog').classList.add('hidden'); $('#progReload').disabled = false;
   };
-  window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', () => { closeLightbox(); render(); window.scrollTo(0, 0); });
   render();
   resumeRunning();
 }
