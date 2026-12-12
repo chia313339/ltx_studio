@@ -298,6 +298,10 @@ function shuffle(arr){ for (let i = arr.length - 1; i > 0; i--) { const j = rand
 const fmtSize = b => b ? (b >= 1<<30 ? (b/(1<<30)).toFixed(1)+' GB' : (b/(1<<20)).toFixed(0)+' MB') : '';
 const fmtDur = s => { s = +s||0; if(!s) return ''; const h = Math.floor(s/3600), m = Math.floor(s%3600/60); return h ? `${h} 小時 ${m} 分` : `${m} 分`; };
 const fmtTime = t => t ? t.replace('T',' ').replace(/\+\d\d:\d\d$/,'').slice(0,16) : '';
+// When a video showed up here: first import, or later when its file landed on the NAS.
+const arrived = v => Math.max(Date.parse(v.imported_at || '') || 0, (v.nas?.mtime || 0) * 1000);
+const fmtEpoch = s => { if (!s) return ''; const d = new Date(s * 1000), p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 
 // ---------- server API ----------
 async function api(path, opts = {}){
@@ -408,8 +412,8 @@ function search(q, sort, favOnly){
   if (favOnly) list = list.filter(v => FAVS[v.id]);
   const d = v => (v.meta && v.meta.date) || '';
   const cmp = {
-    imported: (a,b) => (b.imported_at||'').localeCompare(a.imported_at||'') || (b.pikpak_time||'').localeCompare(a.pikpak_time||''),
-    imported_asc: (a,b) => (a.imported_at||'').localeCompare(b.imported_at||'') || (a.pikpak_time||'').localeCompare(b.pikpak_time||''),
+    imported: (a,b) => arrived(b) - arrived(a) || (b.pikpak_time||'').localeCompare(a.pikpak_time||''),
+    imported_asc: (a,b) => arrived(a) - arrived(b) || (a.pikpak_time||'').localeCompare(b.pikpak_time||''),
     date: (a,b) => d(b).localeCompare(d(a)),
     date_asc: (a,b) => (d(a)||'9').localeCompare(d(b)||'9'),
     code: (a,b) => (a.code||'~').localeCompare(b.code||'~', undefined, {numeric:true}),
@@ -546,6 +550,7 @@ function renderDetail(id){
     ['檔案大小', esc(fmtSize(v.size))],
     ['影片長度', esc(fmtDur(v.duration))],
     ['導入時間', esc(fmtTime(v.imported_at))],
+    ['NAS 加入', v.nas?.mtime ? esc(fmtEpoch(v.nas.mtime)) : ''],
     ['PikPak 上傳', esc(fmtTime(v.pikpak_time))],
     ['資料來源', v.meta_status === 'ok' ? link(m.source_url, m.source) : `<span class="badge none">${v.meta_status === 'notfound' ? '查無番號資料' : '尚未查詢'}</span>`],
   ].filter(r => r[1]);
@@ -749,11 +754,12 @@ async function openModal(source = 'pikpak'){
   if (polling) log('更新正在執行中，進度顯示在頁面最上方。');
 }
 async function runUpdate(){
-  if (polling) { log('更新已在執行中，進度顯示在頁面最上方。'); return; }
   $('#runUpdate').disabled = true;
   try {
-    await api('update?source=' + updSource, { method: 'POST' });
+    const { body } = await api('update?source=' + updSource, { method: 'POST' });
     $('#updateModal').classList.add('hidden');
+    if (body.status === 'queued') toast(`目前有其他更新在跑，${UPD[updSource].title}會在它結束後自動接著執行。`, 8000);
+    if (body.status === 'already') toast('這個更新已經在執行中，進度顯示在頁面最上方。', 6000);
     progHidden = false;
     poll();
   } catch (e) { log('啟動失敗：' + e.message); }
@@ -793,7 +799,7 @@ async function poll(){
       const mins = j.started_at ? Math.floor((Date.now() - Date.parse(j.started_at)) / 60000) : 0;
       const name = (j.stages.find(s => s.key === j.stage) || {}).name || '';
       if (!j.running) {
-        if (j.ok) showProg('done', `✅ 更新完成（${mins} 分鐘）${j.added != null ? `，新增 <b>${j.added}</b> 部影片` : ''}。按「載入新資料」即可看到。`, 100, stepsHTML(j));
+        if (j.ok) showProg('done', `✅ 更新完成（${mins} 分鐘）${j.added != null ? (j.source === 'nas' ? `，NAS 新檔案 <b>${j.added}</b> 個` : `，新增 <b>${j.added}</b> 部影片`) : ''}。按「載入新資料」即可看到。`, 100, stepsHTML(j));
         else if (j.ok === false) showProg('fail', `❌ 更新失敗：${esc(j.error || '')}（已抓到的資料不受影響）`, j.pct, stepsHTML(j));
         break;
       }

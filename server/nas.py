@@ -49,8 +49,12 @@ def nas_id(rel):
 
 
 # ---------- scan ----------
-def list_files(root=None):
+SETTLE = 120  # seconds: a file written to more recently than this is still downloading
+
+
+def list_files(root=None, settle=0):
     root = root or NAS_DIR
+    cutoff = time.time() - settle
     if not os.path.isdir(root):
         raise NasError("找不到 NAS 影片資料夾，請確認容器有掛載（NAS_VIDEO_DIR）")
     out = []
@@ -64,21 +68,26 @@ def list_files(root=None):
                 st = os.stat(full)
             except OSError:
                 continue
+            if settle and st.st_mtime > cutoff:
+                continue
             out.append({"rel": os.path.relpath(full, root), "size": st.st_size, "mtime": int(st.st_mtime)})
     out.sort(key=lambda x: x["rel"])
     return out
 
 
 def scan(progress=lambda done, total, text: None, root=None):
-    files = list_files(root)
-    progress(1, 2, f"NAS 上找到 {len(files)} 個影片檔")
+    files = list_files(root, SETTLE)
+    before = {f["rel"] for f in load_json(NAS_LIST, None) or []}
+    fresh = [f["rel"] for f in files if f["rel"] not in before]
+    progress(1, 2, f"NAS 上找到 {len(files)} 個影片檔，其中 {len(fresh)} 個是新檔案")
     save_json(NAS_LIST, files)
     res = merge()
     state = load_json(STATE_PATH, {})
-    state.update(nas_last_scan=now_iso(), nas_last_added=res["added"], nas_files=len(files))
+    state.update(nas_last_scan=now_iso(), nas_last_added=len(fresh), nas_files=len(files))
     save_json(STATE_PATH, state)
-    progress(2, 2, f"NAS：新增 {res['added']}、移除 {res['removed']}，"
-                   f"{res['linked']} 部和 PikPak 是同一部，{res['nas_only']} 部只在 NAS")
+    progress(2, 2, f"NAS：{len(fresh)} 個新檔案（{res['added']} 部是新影片，其餘併入 PikPak 上已有的同一部）、"
+                   f"移除 {res['removed']}；全部 {res['linked']} 部兩邊都有，{res['nas_only']} 部只在 NAS")
+    res["fresh"] = len(fresh)
     return res
 
 

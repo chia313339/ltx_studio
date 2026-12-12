@@ -405,7 +405,7 @@ async def _run_update(full=False, source="pikpak"):
             # A video that is new in PikPak may already be on the NAS: join them.
             nas.merge()
             _log(f"掃描完成：新增 {res['added']}、移除 {res['removed']}，共 {res['total']} 部")
-        JOB["added"] = res["added"]
+        JOB["added"] = res.get("fresh", res["added"])
         await _script("meta", ["fetch_meta.py", "--minutes", "240"])
         await _script("covers", ["fetch_meta.py", "--covers"])
         JOB.update(ok=True, pct=100)
@@ -413,20 +413,58 @@ async def _run_update(full=False, source="pikpak"):
         JOB.update(ok=False, error=str(e))
         _log(f"錯誤：{e}")
     finally:
+        queued = JOB.pop("queued", None)
         JOB.update(running=False, finished_at=now_iso())
+        if queued:
+            _start_job(*queued)
+
+
+def _start_job(source, full=False, auto=False):
+    """Start an update, or queue it behind the running one when that is a different source."""
+    if JOB.get("running"):
+        if JOB.get("source") != source:
+            JOB["queued"] = (source, full, auto)
+            return "queued"
+        return "already"
+    JOB.clear()
+    JOB.update(running=True, ok=None, error="", started_at=now_iso(), finished_at="", stage="scan",
+               stage_done=0, stage_total=0, pct=0, log=[], added=None, source=source, auto=auto)
+    asyncio.create_task(_run_update(full, source))
+    return "started"
 
 
 @app.post("/api/update", dependencies=[Depends(auth)])
 async def start_update(request: Request):
-    if JOB["running"]:
-        return {"ok": True, "already": True}
     full = (request.query_params.get("full") == "1")
     source = "nas" if request.query_params.get("source") == "nas" else "pikpak"
-    JOB.clear()
-    JOB.update(running=True, ok=None, error="", started_at=now_iso(), finished_at="", stage="scan",
-               stage_done=0, stage_total=0, pct=0, log=[], added=None, source=source)
-    asyncio.create_task(_run_update(full, source))
-    return {"ok": True}
+    how = _start_job(source, full)
+    return {"ok": True, "status": how, "already": how != "started"}
+
+
+# The NAS folder fills up on its own (downloads), so look at it every few minutes and run
+# a NAS update when its files changed. Files still being written are left for next time.
+NAS_AUTO_MIN = float(os.environ.get("NAS_AUTO_SCAN_MIN", "10") or 0)
+
+
+async def _nas_watch():
+    await asyncio.sleep(90)
+    while True:
+        try:
+            if not JOB.get("running") and os.path.isdir(nas.NAS_DIR):
+                files = await asyncio.to_thread(nas.list_files, None, nas.SETTLE)
+                known = load_json(nas.NAS_LIST, None)
+                if known is not None and {(f["rel"], f["size"]) for f in files} != {(f["rel"], f["size"]) for f in known}:
+                    print("NAS 資料夾有變動，自動執行 NAS更新", flush=True)
+                    _start_job("nas", auto=True)
+        except Exception as e:
+            print("nas watch error:", e, flush=True)
+        await asyncio.sleep(NAS_AUTO_MIN * 60)
+
+
+@app.on_event("startup")
+async def _start_nas_watch():
+    if NAS_AUTO_MIN > 0:
+        app.state.nas_watch = asyncio.create_task(_nas_watch())
 
 
 @app.get("/api/update", dependencies=[Depends(auth)])

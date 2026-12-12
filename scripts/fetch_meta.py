@@ -306,7 +306,8 @@ def backfill_covers(videos):
         try:
             if code:
                 if code not in cache:
-                    url = guess_dmm_cover(code) or guess_mgs_cover(code)
+                    guessed = v.get("cover_guessed") == COVER_V  # DMM/MGStage paths already tried
+                    url = "" if guessed else (guess_dmm_cover(code) or guess_mgs_cover(code))
                     hit = None if url or not JAVDB_OK else javdb_find(code)
                     cache[code] = (url, hit)
                 url, hit = cache[code]
@@ -330,6 +331,8 @@ def backfill_covers(videos):
         except Exception as e:
             print(f"   {code or v.get('name', '')[:30]}: error {e}", flush=True)
             continue
+        if code and not (v.get("meta") or {}).get("cover"):
+            v["cover_guessed"] = COVER_V
         if (v.get("meta") or {}).get("cover") or JAVDB_OK:
             v["cover_v"] = COVER_V  # a miss counts as checked only when every source was asked
         v.pop("cover_checked", None)
